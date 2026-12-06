@@ -5,6 +5,8 @@ import { BellRing, Clapperboard, Info, Loader2, MessageSquareText, Music, Store,
 import type { LucideIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/features/auth/auth-provider";
+import { WEB_PUSH_CONFIG } from "@/features/notifications/web-push";
+import { WebPushCard } from "@/features/notifications/web-push-card";
 import { cn } from "@/lib/utils/cn";
 
 /**
@@ -126,9 +128,14 @@ export function NotificationPreferencesView() {
         <p className="text-xs font-black uppercase tracking-wider text-[#009688]">Compte</p>
         <h1 className="mt-1 text-3xl font-black text-[#1A1A1A]">Notifications</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Choisissez les notifications envoyées sur votre téléphone par l&apos;application Rivendy.
+          Choisissez les notifications envoyées sur votre téléphone par l&apos;application Rivendy
+          {WEB_PUSH_CONFIG ? ", et sur ce navigateur si vous les y activez" : ""}.
         </p>
       </div>
+
+      {/* Notifications du site sur cet appareil (2026-12-06) — invisible tant
+          que Firebase n'est pas configuré dans Vercel. */}
+      <WebPushCard />
 
       <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
         {FAMILIES.map((f, i) => {
@@ -191,7 +198,8 @@ export function NotificationPreferencesView() {
         <div className="flex items-start gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm text-slate-600 shadow-sm">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
           <p>
-            Ces réglages coupent l&apos;envoi sur le téléphone, pas l&apos;historique : toutes vos
+            Ces réglages coupent l&apos;envoi sur le téléphone{WEB_PUSH_CONFIG ? " et le navigateur" : ""}, pas
+            l&apos;historique : toutes vos
             notifications restent consultables ici et dans l&apos;application.
           </p>
         </div>

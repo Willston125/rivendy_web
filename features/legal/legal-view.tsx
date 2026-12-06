@@ -53,7 +53,7 @@ Vos données sont strictement utilisées pour :
 • Lutter contre la fraude et les abus
 
 3. Partage et Sécurité
-Rivendy s'engage à ne jamais revendre vos informations personnelles à des tiers. Les données transitent de façon chiffrée (HTTPS). Elles sont traitées par nos sous-traitants techniques, uniquement pour faire fonctionner le service : Supabase (base de données et fichiers), Cloudflare (vidéos), Google Firebase (notifications de l'application), Resend (emails) et Vercel (hébergement du site).
+Rivendy s'engage à ne jamais revendre vos informations personnelles à des tiers. Les données transitent de façon chiffrée (HTTPS). Elles sont traitées par nos sous-traitants techniques, uniquement pour faire fonctionner le service : Supabase (base de données et fichiers), Cloudflare (vidéos), Google Firebase (notifications de l'application et du site), Resend (emails) et Vercel (hébergement du site).
 
 Nous pouvons partager des données anonymisées avec nos partenaires analytiques pour améliorer nos services.
 

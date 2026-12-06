@@ -16,7 +16,7 @@
     "check:order-errors": "node --test lib/utils/order-errors.test.mjs",
     "check:commission": "node scripts/check-commission-grid.mjs",
     "check:offers": "node scripts/check-seller-offer-prices.mjs",
-    "check": "npm run typecheck && npm run lint && npm run check:categories && npm run check:security && npm run check:classes && npm run check:commission && npm run check:offers && npm run check:listings && npm run check:preorder && npm run check:plus && npm run check:pass && npm run check:delivery && npm run check:music && npm run check:radio && npm run check:studio && npm run check:playweb && npm run check:clips && npm run check:create && npm run check:phone && npm run check:wallet && npm run check:cart && npm run check:search && npm run check:order-errors && npm run check:app",
+    "check": "npm run typecheck && npm run lint && npm run check:categories && npm run check:security && npm run check:classes && npm run check:commission && npm run check:offers && npm run check:listings && npm run check:preorder && npm run check:plus && npm run check:pass && npm run check:delivery && npm run check:music && npm run check:radio && npm run check:studio && npm run check:playweb && npm run check:clips && npm run check:create && npm run check:phone && npm run check:wallet && npm run check:cart && npm run check:search && npm run check:order-errors && npm run check:app && npm run check:webpush",
     "check:listings": "node scripts/sync-listings-from-app.mjs --check",
     "check:preorder": "node scripts/check-preorder-mirror.mjs",
     "check:plus": "node --test features/plus/plus-logic.test.mjs",
@@ -30,13 +30,15 @@
     "check:wallet": "node --test features/wallet/wallet-markets.test.mjs",
     "check:radio": "node --test features/music/radio/radio-logic.test.mjs",
     "check:studio": "node --test features/music/studio/studio-logic.test.mjs",
-    "check:app": "node --test features/app-download/app-download-logic.test.mjs"
+    "check:app": "node --test features/app-download/app-download-logic.test.mjs",
+    "check:webpush": "node --test features/notifications/web-push-logic.test.mjs features/notifications/web-push-sw.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.104.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "firebase": "13.4.0",
     "hls.js": "1.7.3",
     "lucide-react": "^1.9.0",
     "next": "16.4.3",

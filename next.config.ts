@@ -25,6 +25,8 @@ const scriptSources = [
 // un worker créé depuis un blob: (worker-src).
 const STREAM_HOST = "https://customer-22iqkw4cwdg7uf5h.cloudflarestream.com";
 const STREAM_UPLOAD = "https://upload.cloudflarestream.com https://upload.videodelivery.net";
+// Firebase Cloud Messaging (notifications du site, 2026-12-06).
+const FIREBASE_HOSTS = "https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com";
 
 const csp = [
   "default-src 'self'",
@@ -43,7 +45,11 @@ const csp = [
   "font-src 'self' data:",
   // R2 : dépôt direct des fichiers audio des artistes par lien signé
   // (studio Musique sur le site, 2026-11-11, fonction musique-artist-upload).
-  `connect-src 'self' ${SUPABASE_HOST} wss://eiifosnczbgymcbhycwe.supabase.co ${STREAM_UPLOAD} ${STREAM_HOST} https://*.r2.cloudflarestorage.com`,
+  // Notifications du site (2026-12-06) : le SDK Firebase obtient le jeton du
+  // navigateur auprès de ces deux services Google, et de rien d'autre (pas
+  // d'analytics). Le service worker (public/rivendy-push-sw.js) n'importe
+  // aucun script tiers : script-src reste fermé.
+  `connect-src 'self' ${SUPABASE_HOST} wss://eiifosnczbgymcbhycwe.supabase.co ${STREAM_UPLOAD} ${STREAM_HOST} https://*.r2.cloudflarestorage.com ${FIREBASE_HOSTS}`,
   "worker-src 'self' blob:",
   "frame-ancestors 'self'",
   "base-uri 'self'",

@@ -7,6 +7,7 @@ import { CountryProvider } from "@/features/country/country-provider";
 import { MarketSelectorModal } from "@/features/country/market-selector-modal";
 import { MarketUrlSync } from "@/features/country/market-url-sync";
 import { NotificationsProvider } from "@/features/notifications/use-notifications";
+import { WebPushSync } from "@/features/notifications/web-push-sync";
 import { FavoritesProvider } from "@/features/products/favorites-provider";
 import { DialogsProvider } from "@/features/ui/dialogs";
 import { MusicPlayerProvider } from "@/features/music/player/music-player-provider";
@@ -21,6 +22,8 @@ export function Providers({ children }: { children: ReactNode }) {
     <DialogsProvider>
     <AuthProvider>
       <NotificationsProvider>
+      {/* Notifications du site (2026-12-06) : rien sans activation sur ce navigateur. */}
+      <WebPushSync />
       <CountryProvider>
         {/* Modal obligatoire si aucun marché résolu — parity Flutter MarketSwitcher */}
         <MarketSelectorModal />

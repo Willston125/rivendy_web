@@ -868,3 +868,24 @@ comoriens), change-phone et recover-account, et la caisse de l'app pour l'audit 
 - « Récupérer mon compte » : `invalid_phone` dit d'ajouter l'indicatif (+269).
 - À déployer EN MÊME TEMPS que la règle serveur (change-phone, recover-account). Essais : `check:phone` 14 ;
   `npm run check` en entier.
+
+## Notifications du site sur l'ordinateur ou le téléphone (web push, 2026-12-06, branche `feat/notifications-site`)
+
+Le site passe par le MÊME Firebase que l'app (`rivendy-62c84`) : aucune table, aucun SQL, aucune clé privée.
+- Bouton « Activer » : carte « Sur ce navigateur » en haut de `/profile/notifications` (`web-push-card.tsx`).
+  `Notification.requestPermission()` part DANS le clic, avant tout `await` (Safari). Jeton FCM (SDK `firebase`
+  13.4.0 chargé à la demande) → `register_device_token(jeton, 'web')`. « Désactiver » → `unregister_device_token`
+  + abonnement coupé.
+- `WebPushSync` (dans `Providers`) : le compte qui a activé est réenregistré au chargement (au plus 1 fois / jour,
+  et après chaque reconnexion → nouvelle `session_id`) ; déconnexion ou AUTRE compte sur ce navigateur → abonnement
+  coupé ici (ordinateur partagé), le compte retrouve ses notifications à sa prochaine connexion. Jamais depuis
+  `onAuthStateChange` (verrou de session).
+- Service worker `public/rivendy-push-sw.js` : affiche et ouvre au clic, SANS gestionnaire `fetch` et SANS le SDK
+  (gstatic.com est bloqué par la CSP) ; n'ouvre jamais une adresse hors de Rivendy. CSP : `connect-src` +
+  `firebaseinstallations.googleapis.com` et `fcmregistrations.googleapis.com`.
+- Configuration : `NEXT_PUBLIC_FIREBASE_API_KEY`, `_APP_ID` (`1:845512245758:web:…`, l'id Android est refusé),
+  `_VAPID_KEY` (clé PUBLIQUE). Une seule manque → la carte ne s'affiche pas (fonction éteinte, pas cassée).
+- Côté serveur : `push-notify` (dashboard, branche `feat/push-site`) ajoute le bloc `webpush` aux jetons `web`.
+- iPhone : seulement depuis Rivendy ajouté à l'écran d'accueil (Apple) — non essayé.
+- Essais : `check:webpush` (25 : règles + service worker exécuté dans un bac à sable) ; `npm run check` en entier.
+
