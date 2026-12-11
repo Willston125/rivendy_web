@@ -115,7 +115,7 @@ export function PublishMenu() {
                 title="Un Short" text="Une vidéo de 30 s au plus : pour un de vos articles, ou un Short libre." />
               <PublishEntry href={musicHref} onClick={close} tone="music" icon={<Disc3 className="h-[22px] w-[22px]" aria-hidden />}
                 title="Une sortie musicale"
-                text={canPublishMusic ? "Single, EP ou album, vérifié par Rivendy avant la mise en ligne." : "Single, EP ou album. Demandez d’abord votre compte artiste."}
+                text={canPublishMusic ? "Single, EP ou album, publié par vous ; Rivendy veille au respect des droits." : "Single, EP ou album. Demandez d’abord votre compte artiste."}
                 locked={!canPublishMusic} />
               <PublishEntry href={canPublishClip ? CLIP_NEW_PATH : ARTIST_SPACE} onClick={close} tone="clips"
                 icon={<Clapperboard className="h-[22px] w-[22px]" aria-hidden />}

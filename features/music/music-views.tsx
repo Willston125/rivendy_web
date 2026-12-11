@@ -20,7 +20,7 @@ import { CollectionPage, IconTile, MetaLine, useCoverTint } from "./music-collec
 import { useMusicLibrary } from "./music-library";
 import { HomeTopSkeleton, MusicAdCarousel, SelectionButton, SelectionHero } from "./music-home-hero";
 import {
-  HOME_GRID, HOME_HIT, HOME_SHOWS, artistName, availableGenres, distinctArtistIds, filterByGenre, genreTone, hitMovement, homeTop,
+  HOME_GRID, HOME_HIT, HOME_SHOWS, artistName, availableGenres, discography, distinctArtistIds, filterByGenre, genreTone, hitMovement, homeTop,
   releaseKindLabel, releaseYear, rythmeTagline, searchable, totalDurationLabel, uniqueReleases, usefulRubrics,
   type HomeRubric, type MusicRelease, type MusicTrack,
 } from "./music-logic";
@@ -177,7 +177,7 @@ export function MusicHomeView() {
       ) : data.all.length === 0 && data.hit.length === 0 ? (
         <div className="mt-5">
           <EmptyState title="Les premiers titres arrivent bientôt"
-            text="Singles, EP et albums des artistes de l’archipel et d’ailleurs. Chaque sortie est validée par Rivendy avant d’être publiée." />
+            text="Singles, EP et albums publiés par les artistes de l’archipel et d’ailleurs ; Rivendy veille au respect des droits." />
         </div>
       ) : (
         <>
@@ -736,11 +736,16 @@ export function ArtistView({ artist }: { artist: MusicArtist }) {
               ? <p className="text-sm text-rvm-soft">Pas encore de titres populaires.</p>
               : <TrackList items={queue} label={`Titres populaires de ${artist.name}`} source={source} />}
           </Section>
-          <Section title="Sorties">
-            {!page.data ? <CardRowSkeleton count={5} />
-              : page.data.releases.length === 0 ? <p className="text-sm text-rvm-soft">Pas encore de sortie.</p>
-              : <ReleaseShelf releases={page.data.releases} label={`Sorties de ${artist.name}`} />}
-          </Section>
+          {/* Audit 23, lot M1 (« Artiste 1 ») : un rayon par type, sans rayon vide. */}
+          {!page.data ? (
+            <Section title="Sorties"><CardRowSkeleton count={5} /></Section>
+          ) : page.data.releases.length === 0 ? (
+            <Section title="Sorties"><p className="text-sm text-rvm-soft">Pas encore de sortie.</p></Section>
+          ) : discography(page.data.releases).map((g) => (
+            <Section key={g.kind} title={g.label} subtitle={g.count}>
+              <ReleaseShelf releases={g.releases} label={`${g.label} de ${artist.name}`} />
+            </Section>
+          ))}
           {artist.bio ? (
             <Section title="À propos">
               <p className="max-w-3xl whitespace-pre-line text-[15px] leading-relaxed text-rvm-soft">{artist.bio}</p>

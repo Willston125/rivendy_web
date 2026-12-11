@@ -868,3 +868,16 @@ comoriens), change-phone et recover-account, et la caisse de l'app pour l'audit 
 - « Récupérer mon compte » : `invalid_phone` dit d'ajouter l'indicatif (+269).
 - À déployer EN MÊME TEMPS que la règle serveur (change-phone, recover-account). Essais : `check:phone` 14 ;
   `npm run check` en entier.
+
+## Rivendy Musique, lot M1 de l'audit 23 (2026-12-11, branche `feat/musique-m1`)
+
+Choix du propriétaire sur le canevas « Rivendy Musique — lot M1, propositions » : « Sortie 2, Artiste 1, Accueil 1,
+texte C ». Côté site (l'app a le reste : pilules de la page d'une sortie, « Ma musique », genres vides masqués —
+le site masquait déjà les genres vides et avait déjà Aléatoire et « Plus de l'artiste ») :
+- **Page artiste, « un rayon par type »** : `discography()` (`features/music/music-logic.ts`, testée) range les
+  sorties en Albums, EP, Singles (ordre reçu, rayon vide caché, un type inconnu avec les singles comme dans l'app) ;
+  `ArtistView` affiche une `Section` par type (titre + « 2 albums »), avec `ReleaseShelf`.
+- **Texte C** (faux depuis la publication automatique du 28/11) : accueil vide « … publiés par les artistes … ;
+  Rivendy veille au respect des droits » ; menu Publier (`features/publish/publish-menu.tsx`) : « Single, EP ou album,
+  publié par vous ; Rivendy veille au respect des droits ».
+- Essais : `node --test features/music/music-logic.test.mjs` 34/34 ; `tsc` 0 ; lint 0.

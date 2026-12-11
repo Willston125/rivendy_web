@@ -87,6 +87,30 @@ export function releaseKindLabel(kind: string | null | undefined): string {
   }
 }
 
+/**
+ * Rayons de la page artiste — audit 23, lot M1 (« Artiste 1 », choisi par le
+ * propriétaire le 2026-12-11, comme dans l'app) : albums, EP, puis singles,
+ * dans l'ordre reçu (le plus récent d'abord), sans rayon vide. La base ne
+ * connaît que ces trois types ; un type inconnu irait avec les singles, comme
+ * dans l'app (`MusiqueKind.of`).
+ */
+export function discography<R extends Pick<MusicRelease, "kind">>(releases: R[]): Array<{
+  kind: "album" | "ep" | "single"; label: string; count: string; releases: R[];
+}> {
+  const groupOf = (k: string) => (k === "album" || k === "ep" ? k : "single");
+  const rows = [
+    { kind: "album" as const, label: "Albums", one: "album", many: "albums" },
+    { kind: "ep" as const, label: "EP", one: "EP", many: "EP" },
+    { kind: "single" as const, label: "Singles", one: "single", many: "singles" },
+  ];
+  return rows
+    .map(({ kind, label, one, many }) => {
+      const list = releases.filter((r) => groupOf(r.kind) === kind);
+      return { kind, label, count: `${list.length} ${list.length > 1 ? many : one}`, releases: list };
+    })
+    .filter((g) => g.releases.length > 0);
+}
+
 /** 3:07 ; 1:02:05. */
 export function formatDuration(seconds: number | null | undefined): string {
   const s = Math.max(0, Math.round(Number(seconds ?? 0)));

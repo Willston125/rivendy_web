@@ -6,7 +6,7 @@ import {
   artistName, trackSubtitle, isPlayable, availableIn, releaseKindLabel, formatDuration, releaseMeta,
   thumbUrl, hitMovement, countThreshold, addListened, shouldCount, shouldPrefetchNext, grantStillUsable,
   SKIPPABLE_STREAM_ERRORS, streamErrorMessage, nextRepeat, nextIndex, previousAction, shuffleKeepingCurrent,
-  isValidPlaylistName, searchable,
+  isValidPlaylistName, searchable, discography,
 } from "./music-logic.ts";
 
 test("nom de l'artiste : compte, puis nom saisi, puis Rivendy", () => {
@@ -402,4 +402,16 @@ test("cartes : bouton seulement avec un lien qui s'ouvre partout", () => {
   assert.ok(!posterHasLink({ link_type: "product", link_value: "" }));
   assert.equal(posterCta({ cta_label: "  " }), "Voir l’offre");
   assert.equal(posterCta({ cta_label: " Réserver " }), "Réserver");
+});
+
+test("page artiste (audit 23, lot M1) : un rayon par type, albums, EP puis singles, sans rayon vide", () => {
+  const r = (id, kind) => ({ id, kind });
+  const groups = discography([r("s1", "single"), r("a1", "album"), r("s2", "single"), r("a2", "album")]);
+  assert.deepEqual(groups.map((g) => [g.kind, g.label, g.count, g.releases.map((x) => x.id)]), [
+    ["album", "Albums", "2 albums", ["a1", "a2"]],
+    ["single", "Singles", "2 singles", ["s1", "s2"]],
+  ]);
+  assert.deepEqual(discography([r("e", "ep")]).map((g) => g.count), ["1 EP"]);
+  assert.deepEqual(discography([r("x", "inconnu")]).map((g) => g.kind), ["single"]);
+  assert.deepEqual(discography([]), []);
 });
