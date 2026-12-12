@@ -13,8 +13,8 @@ import { cn } from "@/lib/utils/cn";
 import { fetchMusicBanners, useMusicPlus } from "./music-ads";
 import {
   fetchAppearances, fetchArtistTopTracks, fetchArtistsByIds, fetchArtistsWithMusic, fetchFeatured, fetchFollowedArtists, fetchGenres,
-  fetchHistory, fetchHit, fetchNewReleases, fetchRelease, fetchReleasesByArtist, fetchTracksByIds, searchMusic,
-  type MusicArtist, type MusicGenre, type SearchRow,
+  fetchHistory, fetchHit, fetchNewReleases, fetchRelease, fetchReleasesByArtist, fetchRivendyPlaylists, fetchTracksByIds,
+  searchMusic, searchRivendyPlaylists, type MusicArtist, type MusicGenre, type RivendyPlaylistHit, type SearchRow,
 } from "./music-api";
 import { CollectionPage, IconTile, MetaLine, useCoverTint } from "./music-collection";
 import { CreditsButton, ReleaseRights } from "./music-credits";
@@ -26,6 +26,8 @@ import {
   type HomeRubric, type MusicRelease, type MusicTrack,
 } from "./music-logic";
 import { MusicInstallHint } from "./music-install-hint";
+import { countryIdsAvailableIn, type RivendyPlaylist } from "./music-rivendy";
+import { RivendyPlaylistResults, RivendyPlaylistsRow } from "./music-rivendy-views";
 import { loginHref } from "./music-pending";
 import {
   ArtistCard, ArtistFollowCard, CardRow, CardRowSkeleton, Cover, CoverGridSkeleton, EmptyState, ErrorState, ExplicitTag,
@@ -78,13 +80,15 @@ export function MusicHomeView() {
   const [focus, setFocus] = useState<HomeFocus>(null);
 
   const home = useLoad(`home:${market ?? ""}`, async () => {
-    const [featured, fresh, hit, genres] = await Promise.all([
+    const [featured, fresh, hit, genres, playlists] = await Promise.all([
       fetchFeatured(market), fetchNewReleases(market, 48), fetchHit("all", "", market),
       fetchGenres().catch(() => [] as MusicGenre[]),
+      // Audit 23, lot M3 : le rayon « Playlists Rivendy » ; une panne ne prive pas l'accueil du reste.
+      fetchRivendyPlaylists(market).catch(() => [] as RivendyPlaylist[]),
     ]);
     const all = uniqueReleases([featured, fresh]);
     const artists = await fetchArtistsByIds(distinctArtistIds(all).slice(0, 18)).catch(() => [] as MusicArtist[]);
-    return { featured, fresh, hit, genres, artists, all };
+    return { featured, fresh, hit, genres, artists, all, playlists };
   });
   // Les affiches en ligne, seulement sans Rivendy+ (statut lu, jamais deviné) : plusieurs défilent.
   const banner = useLoad(plus.ready && !plus.active && market ? `music-ad:${market}` : null, () => fetchMusicBanners(market));
@@ -206,7 +210,7 @@ export function MusicHomeView() {
             </div>
           </div>
           {!user && !authLoading ? <div className="mt-6"><VisitorWelcome /></div> : null}
-          <HomeSections fresh={fresh} genreName={genres.find((g) => g.id === genre)?.name} hit={hit}
+          <HomeSections playlists={data.playlists} fresh={fresh} genreName={genres.find((g) => g.id === genre)?.name} hit={hit}
             tiles={genre ? [] : focus === "moods" ? allTiles : allTiles.slice(0, 3)} fillers={fillers}
             artists={artists} rubrics={rubrics} genre={genre} focus={focus} />
         </>
@@ -238,7 +242,9 @@ function VisitorWelcome() {
 /** Pastels des « rythmes » (référence) : jetons --rvm-rythme-* de site.css. */
 const RYTHME_TONES = [1, 2, 3].map((n) => ({ bg: `var(--rvm-rythme-${n}-bg)`, fg: `var(--rvm-rythme-${n}-fg)` }));
 
-function HomeSections({ fresh, genreName, hit, tiles, fillers, artists, rubrics, genre, focus }: {
+function HomeSections({ playlists, fresh, genreName, hit, tiles, fillers, artists, rubrics, genre, focus }: {
+  /** Audit 23, lot M3 : les playlists Rivendy du marché (rayon « Accueil 1 », avant les nouveautés). */
+  playlists: RivendyPlaylist[];
   /** Nouveautés (filtrées par le genre choisi). */
   fresh: MusicRelease[];
   genreName?: string;
@@ -263,6 +269,7 @@ function HomeSections({ fresh, genreName, hit, tiles, fillers, artists, rubrics,
   const cell = "w-[44%] shrink-0 snap-start @md:w-[30%] @2xl:w-auto";
   return (
     <>
+      {!focus && !genre ? <RivendyPlaylistsRow playlists={playlists} /> : null}
       {focus !== "moods" ? (
         <Section title="Les nouveautés" href={explore}>
           {shown.length > 0 ? (
@@ -393,10 +400,15 @@ export function ExploreView() {
   const query = (params.get("q") ?? "").trim();
 
   const search = useLoad(searchable(query) ? `s:${query}` : null, async () => {
-    const rows = await searchMusic(query);
+    const [rows, playlists] = await Promise.all([
+      searchMusic(query),
+      // Audit 23, lot M3 : les playlists Rivendy en ligne ; une panne ne prive pas du reste.
+      searchRivendyPlaylists(query).catch(() => [] as RivendyPlaylistHit[]),
+    ]);
     const tracks = await fetchTracksByIds(rows.filter((r) => r.kind === "track").map((r) => r.id));
-    return { rows, tracks };
+    return { rows, tracks, playlists };
   });
+  const playlistHits = (search.data?.playlists ?? []).filter((h) => countryIdsAvailableIn(h.country_ids, market));
   const catalog = useLoad(`cat:${market ?? ""}`, async () => {
     const [genres, releases] = await Promise.all([fetchGenres(), fetchNewReleases(market, 200)]);
     return { genres: availableGenres(releases, genres), releases };
@@ -422,9 +434,9 @@ export function ExploreView() {
         <div aria-live="polite">
           {search.error ? <div className="mt-6"><ErrorState onRetry={search.reload} /></div>
             : !search.data ? <div className="mt-6"><ListSkeleton /></div>
-            : search.data.rows.length === 0 ? (
+            : search.data.rows.length === 0 && playlistHits.length === 0 ? (
               <div className="mt-6"><EmptyState icon={Search} title={`Aucun résultat pour « ${query} »`} text="Vérifiez l’orthographe ou essayez un autre mot." /></div>
-            ) : <SearchResults rows={search.data.rows} tracks={search.data.tracks} query={query} />}
+            ) : <SearchResults rows={search.data.rows} tracks={search.data.tracks} playlists={playlistHits} query={query} />}
         </div>
       ) : (
         <>
@@ -488,7 +500,9 @@ function MobileSearch({ query }: { query: string }) {
   );
 }
 
-function SearchResults({ rows, tracks, query }: { rows: SearchRow[]; tracks: MusicTrack[]; query: string }) {
+function SearchResults({ rows, tracks, playlists, query }: {
+  rows: SearchRow[]; tracks: MusicTrack[]; playlists: RivendyPlaylistHit[]; query: string;
+}) {
   const artists = rows.filter((r) => r.kind === "artist");
   const releases = rows.filter((r) => r.kind === "release");
   const podcasts = rows.filter((r) => r.kind === "podcast");
@@ -517,6 +531,7 @@ function SearchResults({ rows, tracks, query }: { rows: SearchRow[]; tracks: Mus
       {releases.length > 0 ? (
         <Section title="Albums et singles"><ul className="grid gap-1 @xl:grid-cols-2 @4xl:grid-cols-3">{releases.map((r) => tile(r, `/music/album/${r.id}`))}</ul></Section>
       ) : null}
+      <RivendyPlaylistResults hits={playlists} />
       {podcasts.length > 0 ? (
         <Section title="Podcasts"><ul className="grid gap-1 @xl:grid-cols-2 @4xl:grid-cols-3">{podcasts.map((r) => tile(r, `/musique/podcast/${r.id}`))}</ul></Section>
       ) : null}

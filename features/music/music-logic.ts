@@ -411,14 +411,15 @@ export function musicSharePath(kind: "track" | "release" | "artist" | "playlist"
  * périmée (30 min) ou mal formée est ignorée.
  */
 export type PendingMusicAction = {
-  kind: "like" | "save" | "follow" | "playlist" | "play";
+  /** « save_playlist » : enregistrer une playlist (audit 23, lot M3). */
+  kind: "like" | "save" | "save_playlist" | "follow" | "playlist" | "play";
   id: string;
   path: string;
   label: string;
   at: number;
 };
 
-const PENDING_KINDS = new Set<PendingMusicAction["kind"]>(["like", "save", "follow", "playlist", "play"]);
+const PENDING_KINDS = new Set<PendingMusicAction["kind"]>(["like", "save", "save_playlist", "follow", "playlist", "play"]);
 export const PENDING_MAX_AGE_MS = 30 * 60_000;
 
 export function parsePendingAction(raw: string | null, now: number): PendingMusicAction | null {
@@ -476,6 +477,8 @@ export type LibraryEntry = {
   cover: string | null;
   /** Pochettes d'une playlist (mosaïque), dans l'ordre des titres. */
   covers?: string[];
+  /** Playlist Rivendy enregistrée (lot M3) : sa pochette (couleur, ou image toute faite). */
+  rivendy?: { tone: number | null; image: string | null };
   /** Ajouté (enregistré, suivi, créé) — ISO. */
   addedAt: string | null;
   /** Dernière utilisation connue (écoute, modification) — ISO. */

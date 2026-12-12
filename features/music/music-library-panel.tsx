@@ -12,10 +12,11 @@ import { useHomeMarket } from "@/features/media/use-home-market";
 import { cn } from "@/lib/utils/cn";
 import { fetchArtistTopTracks, fetchLikedTracks, fetchPlaylist, fetchRelease } from "./music-api";
 import { IconTile, PlaylistCover } from "./music-collection";
+import { RivendyPlaylistCover } from "./rivendy-playlist-cover";
 import { useMusicLayout, type LibraryView } from "./music-layout";
 import { useMusicLibrary } from "./music-library";
 import { ArtistSpaceCard } from "./music-nav";
-import { filterLibrary, libraryKinds, sortLibrary, type LibraryEntry, type LibraryKind, type LibrarySort } from "./music-logic";
+import { availableIn, filterLibrary, libraryKinds, sortLibrary, type LibraryEntry, type LibraryKind, type LibrarySort } from "./music-logic";
 import { loginHref } from "./music-pending";
 import { Cover, toQueue } from "./music-ui";
 import { useMusicPlayer } from "./player/music-player-provider";
@@ -144,6 +145,9 @@ export function LibraryPage() {
 /** Vignette d’une entrée (aussi dans les raccourcis de l’accueil). */
 export function EntryCover({ entry: e, className, size = 160 }: { entry: LibraryEntry; className?: string; size?: 160 | 320 }) {
   if (e.kind === "liked") return <IconTile icon={Heart} className={cn("rounded shadow-none", className)} />;
+  if (e.kind === "playlist" && e.rivendy) {
+    return <RivendyPlaylistCover name={e.title} tone={e.rivendy.tone} imageUrl={e.rivendy.image} size={size} rounded="rounded" className={className} />;
+  }
   if (e.kind === "playlist") return <PlaylistCover covers={e.covers ?? []} size={size} className={cn("rounded shadow-none", className)} />;
   if (e.kind === "artist") {
     return e.cover ? <Cover url={e.cover} size={size} alt="" rounded="rounded-full" className={className} />
@@ -168,7 +172,12 @@ function usePlayEntry(entry: LibraryEntry) {
     const source = { label: entry.title, href: entry.href };
     try {
       if (entry.kind === "liked") player.playQueue(toQueue(await fetchLikedTracks()), 0, { source });
-      else if (entry.kind === "playlist") player.playQueue(toQueue((await fetchPlaylist(entry.id)).tracks), 0, { source });
+      else if (entry.kind === "playlist") {
+        const { tracks } = await fetchPlaylist(entry.id);
+        // Playlist Rivendy (lot M3) : un titre dont la sortie n'est pas proposée ici est masqué.
+        const shown = entry.rivendy ? tracks.filter((t) => !t.music_releases || availableIn(t.music_releases, market)) : tracks;
+        player.playQueue(toQueue(shown), 0, { source });
+      }
       else if (entry.kind === "album") { const { release, tracks } = await fetchRelease(entry.id); player.playQueue(toQueue(tracks, release), 0, { source }); }
       else player.playQueue(toQueue(await fetchArtistTopTracks(entry.id, market)), 0, { source });
     } catch {

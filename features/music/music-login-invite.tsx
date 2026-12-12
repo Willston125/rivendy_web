@@ -60,6 +60,12 @@ const COPY: Record<LoginInvite["kind"], { icon: LucideIcon; title: (l: string) =
     title: (l) => (l ? `Enregistrez « ${l} »` : "Enregistrez cette sortie"),
     text: "Connectez-vous pour la retrouver dans votre bibliothèque, sur le site et dans l’application.",
   },
+  // Audit 23, lot M3 : enregistrer une playlist Rivendy.
+  save_playlist: {
+    icon: CirclePlus,
+    title: (l) => (l ? `Enregistrez la playlist « ${l} »` : "Enregistrez cette playlist"),
+    text: "Connectez-vous pour la retrouver dans votre bibliothèque, sur le site et dans l’application.",
+  },
   follow: {
     icon: UserPlus,
     title: (l) => (l ? `Suivez ${l}` : "Suivez cet artiste"),

@@ -3,6 +3,7 @@ import {
   ARTIST_COLUMNS, RELEASE_COLUMNS, TRACK_COLUMNS, TRACK_RELEASE_PAGE_COLUMNS, availableIn, lyricsText,
   type MusicGuest, type MusicRelease, type MusicTrack,
 } from "./music-logic";
+import { RIVENDY_PLAYLIST_COLUMNS, homePlaylists, type RivendyPlaylist } from "./music-rivendy";
 
 /**
  * Rivendy Music — lectures et écritures depuis le navigateur (Omnicanal lot D,
@@ -27,11 +28,25 @@ export type SearchRow = {
 };
 
 export type Playlist = {
-  id: string; owner_id: string; name: string; description: string | null; is_public: boolean;
+  /** Vide (null) pour une playlist Rivendy (audit 23, lot M3). */
+  id: string; owner_id: string | null; name: string; description: string | null; is_public: boolean;
   updated_at: string; music_playlist_items?: Array<{ count: number }>;
+  /** Lot M3 : playlist préparée par Rivendy, sa pochette et ses marchés (aucun = tous). */
+  is_rivendy?: boolean | null; cover_tone?: number | null; cover_url?: string | null;
+  published_at?: string | null; tracks_updated_at?: string | null;
+  music_playlist_countries?: Array<{ country_id: string }> | null;
 };
 
 const PLAYLIST_COLUMNS = "id, owner_id, name, description, is_public, updated_at, music_playlist_items(count)";
+/** Une playlist ouverte : en plus, de quoi montrer une playlist Rivendy (lot M3). */
+const PLAYLIST_PAGE_COLUMNS = `${PLAYLIST_COLUMNS}, is_rivendy, cover_tone, cover_url, published_at, tracks_updated_at, ` +
+  "music_playlist_countries(country_id)";
+
+/** Ligne de la recherche des playlists Rivendy (music_search_playlists, lot M3). */
+export type RivendyPlaylistHit = {
+  id: string; name: string; description: string | null; cover_tone: number | null; cover_url: string | null;
+  tracks: number; country_ids: string[] | null;
+};
 
 const published = (r: MusicRelease | null | undefined): r is MusicRelease =>
   !!r && (r as MusicRelease & { status?: string }).status !== "draft";
@@ -319,7 +334,7 @@ export async function fetchMyPlaylists(): Promise<Playlist[]> {
 
 export async function fetchPlaylist(id: string): Promise<{ playlist: Playlist | null; tracks: MusicTrack[] }> {
   const [r1, r2] = await Promise.all([
-    supabase.from("music_playlists").select(PLAYLIST_COLUMNS).eq("id", id).maybeSingle(),
+    supabase.from("music_playlists").select(PLAYLIST_PAGE_COLUMNS).eq("id", id).maybeSingle(),
     supabase.from("music_playlist_items").select(`position, added_at, music_tracks(${TRACK_WITH_RELEASE})`)
       .eq("playlist_id", id).order("position").limit(1000),
   ]);
@@ -329,6 +344,39 @@ export async function fetchPlaylist(id: string): Promise<{ playlist: Playlist | 
     .filter((r) => !!r.music_tracks && !!r.music_tracks.music_releases)
     .map((r) => ({ ...(r.music_tracks as MusicTrack), added_at: r.added_at }));
   return { playlist: (playlist as Playlist | null) ?? null, tracks };
+}
+
+// ── Playlists Rivendy (audit 23, lot M3, 2026-12-12) ───────────────────────
+
+/** Le rayon de l'accueil : les playlists Rivendy EN LIGNE du marché, dans l'ordre du dashboard. */
+export async function fetchRivendyPlaylists(market: string | null): Promise<RivendyPlaylist[]> {
+  const data = must(await supabase.from("music_playlists").select(RIVENDY_PLAYLIST_COLUMNS)
+    .eq("is_rivendy", true).eq("is_public", true).order("home_rank", { ascending: true }).limit(30));
+  return homePlaylists((data ?? []) as unknown as RivendyPlaylist[], market);
+}
+
+/** Recherche des playlists Rivendy en ligne (nom ou description, sans accents). */
+export async function searchRivendyPlaylists(query: string): Promise<RivendyPlaylistHit[]> {
+  const data = must(await supabase.rpc("music_search_playlists", { p_query: query.trim(), p_limit: 10 }));
+  return (data ?? []) as RivendyPlaylistHit[];
+}
+
+export async function isPlaylistSaved(playlistId: string): Promise<boolean> {
+  const u = await uid();
+  if (!u) return false;
+  const { data } = await supabase.from("music_saved_playlists").select("playlist_id")
+    .eq("user_id", u).eq("playlist_id", playlistId).maybeSingle();
+  return !!data;
+}
+
+/** « Enregistrer » une playlist publique (pas la sienne) dans Ma bibliothèque ; mêmes lignes que l'app. */
+export async function setPlaylistSaved(playlistId: string, saved: boolean): Promise<boolean> {
+  const u = await uid();
+  if (!u) return false;
+  const { error } = saved
+    ? await supabase.from("music_saved_playlists").upsert({ user_id: u, playlist_id: playlistId }, { ignoreDuplicates: true })
+    : await supabase.from("music_saved_playlists").delete().eq("user_id", u).eq("playlist_id", playlistId);
+  return !error;
 }
 
 /** Erreurs du serveur (gardes en base) traduites en codes simples. */
@@ -419,6 +467,8 @@ export type LibraryOverview = {
   likeCount: number;
   likedAt: string | null;
   playlists: Array<Playlist & { covers: string[] }>;
+  /** Playlists d'autres comptes ou de Rivendy enregistrées (lot M3) : jamais dans « Ajouter à une playlist ». */
+  savedPlaylists: Array<{ playlist: RivendyPlaylist & { music_playlist_items?: Array<{ count: number }> }; savedAt: string }>;
   albums: Array<{ release: MusicRelease; savedAt: string }>;
   artists: Array<{ artist: MusicArtist; followedAt: string }>;
   /** Dernière écoute connue par sortie et par artiste (music_play_history). */
@@ -435,7 +485,7 @@ export type LibraryOverview = {
 export async function fetchLibraryOverview(): Promise<LibraryOverview | null> {
   const u = await uid();
   if (!u) return null;
-  const [likes, lists, saved, follows, history] = await Promise.all([
+  const [likes, lists, saved, follows, history, savedLists] = await Promise.all([
     supabase.from("music_likes").select("created_at", { count: "exact" }).eq("user_id", u)
       .order("created_at", { ascending: false }).limit(1),
     supabase.from("music_playlists").select(PLAYLIST_COLUMNS).eq("owner_id", u)
@@ -445,8 +495,16 @@ export async function fetchLibraryOverview(): Promise<LibraryOverview | null> {
     supabase.from("play_follows").select("followed_id, created_at").eq("follower_id", u).limit(1000),
     supabase.from("music_play_history").select("last_played_at, music_tracks(release_id, music_releases(artist_id))")
       .eq("user_id", u).order("last_played_at", { ascending: false }).limit(300),
+    // Lot M3 : une playlist repassée en brouillon (ou rendue privée) n'est plus lisible : elle disparaît.
+    supabase.from("music_saved_playlists")
+      .select(`created_at, music_playlists(${RIVENDY_PLAYLIST_COLUMNS}, music_playlist_items(count))`)
+      .eq("user_id", u).order("created_at", { ascending: false }).limit(200),
   ]);
   if (likes.error) throw new Error(likes.error.message);
+  // Sans la table (base pas à jour), la bibliothèque reste utilisable : rien d'enregistré.
+  const savedListRows = (savedLists.error ? [] : savedLists.data ?? []) as unknown as Array<{
+    created_at: string; music_playlists: (RivendyPlaylist & { music_playlist_items?: Array<{ count: number }> }) | null;
+  }>;
   const playlists = (must(lists) ?? []) as Playlist[];
   const savedRows = (must(saved) ?? []) as unknown as Array<{ created_at: string; music_releases: MusicRelease | null }>;
   const followRows = (must(follows) ?? []) as Array<{ followed_id: string; created_at: string }>;
@@ -488,6 +546,8 @@ export async function fetchLibraryOverview(): Promise<LibraryOverview | null> {
     likeCount: likes.count ?? 0,
     likedAt: ((likes.data ?? []) as Array<{ created_at: string }>)[0]?.created_at ?? null,
     playlists: playlists.map((p) => ({ ...p, covers: covers[p.id] ?? [] })),
+    savedPlaylists: savedListRows.filter((r) => !!r.music_playlists)
+      .map((r) => ({ playlist: r.music_playlists as RivendyPlaylist, savedAt: r.created_at })),
     albums: savedRows.filter((r) => !!r.music_releases).map((r) => ({ release: r.music_releases as MusicRelease, savedAt: r.created_at })),
     artists,
     lastPlayedByRelease,

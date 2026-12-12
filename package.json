@@ -22,7 +22,7 @@
     "check:plus": "node --test features/plus/plus-logic.test.mjs",
     "check:pass": "node --test features/play/pass-logic.test.mjs",
     "check:delivery": "node --test features/checkout/delivery-benefit.test.mjs",
-    "check:music": "node --test features/music/music-logic.test.mjs",
+    "check:music": "node --test features/music/music-logic.test.mjs features/music/music-rivendy.test.mjs",
     "check:playweb": "node --test features/play/play-logic.test.mjs",
     "check:clips": "node --test features/play/clips/clips-logic.test.mjs",
     "check:create": "node --test features/play/create/create-logic.test.mjs",

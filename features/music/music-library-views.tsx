@@ -15,6 +15,7 @@ import { playlistMessage, useMusicLibrary } from "./music-library";
 import { LibraryPage } from "./music-library-panel";
 import { isValidPlaylistName, totalDurationLabel, type MusicTrack } from "./music-logic";
 import { loginHref } from "./music-pending";
+import { RivendyPlaylistView } from "./music-rivendy-views";
 import {
   EmptyState, ErrorState, ListSkeleton, PlayAllButton, ShuffleButton, TrackList, iconButton, primaryButton,
   secondaryButton, toQueue, useLoad,
@@ -185,6 +186,8 @@ export function PlaylistView({ id }: { id: string }) {
       </div>
     );
   }
+  // Audit 23, lot M3 : une playlist Rivendy se montre comme une sortie (pas de renommage ni de retrait ici).
+  if (playlist.is_rivendy) return <RivendyPlaylistView playlist={playlist} tracks={page.data.tracks} />;
 
   async function rename() {
     if (!playlist) return;

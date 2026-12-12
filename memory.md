@@ -902,3 +902,31 @@ Décisions du 11/12 (toutes « recommandé ») et phrase Supabase du 12/12 ; éc
   (Accepter / Refuser) et « Mes featurings » (Retirer) (`StudioFeaturings`).
 - Vérifié : types 0 erreur, lint 0, `check:music` 36/36, `check:studio` 18/18. Écrans PAS vus au navigateur (pas de
   `npm run dev` sans demande du propriétaire).
+
+## Rivendy Musique, lot M3 de l'audit 23 (2026-12-12, branche `feat/musique-m3`)
+
+Playlists Rivendy : préparées par l'équipe au dashboard (« Playlists Rivendy », EN LIGNE depuis le 12/12, `master`
+`931f3a6`) ; SQL `20261212_1100…_1120_musique_m3_*` APPLIQUÉ le 12/12. Une playlist Rivendy est une playlist SANS
+propriétaire (`is_rivendy`) ; la base ne rend que celles EN LIGNE. Écrans des recommandations du canevas « lot M3,
+propositions » : « Accueil 1 », « Pochette 1 », « Page 1 ».
+- **Logique** (`music-rivendy.ts`, + test 5) : les 8 couleurs de pochette (MÊMES valeurs que le dashboard
+  `lib/music-rivendy-playlists.ts` et l'app), marchés (aucun = tous, comme une sortie), « Mise à jour le 12 déc. »
+  (`tracks_updated_at`, sinon la mise en ligne), ordre de l'accueil (`home_rank`).
+- **Pochette** (`rivendy-playlist-cover.tsx`) : couleur + ondes (112 / 72 / 40 % du côté, centrées sur le coin haut
+  droit) + « RIVENDY » + nom, FLUIDE (`@container`, unités `cqw` ; « RIVENDY » caché sous 120 px, le nom sous 80 px)
+  — ou l'image téléversée.
+- **Accueil** : rayon « Playlists Rivendy » (« Choisies par l'équipe Rivendy » — pas de promesse « chaque semaine »)
+  avant « Les nouveautés », seulement sur « Pour toi » ; chargé avec l'accueil (`fetchRivendyPlaylists`, une panne
+  ne prive pas du reste).
+- **Page** (`RivendyPlaylistView`, `music-rivendy-views.tsx`) : comme une sortie (lecture, aléatoire, enregistrer,
+  partager) ; un titre dont la sortie n'est pas proposée dans le marché est masqué ; playlist hors du marché :
+  « Cette playlist n'est pas proposée dans votre pays ». Ni renommage, ni retrait, ni signalement. `fetchPlaylist`
+  lit `PLAYLIST_PAGE_COLUMNS` (pochette, marchés). `Playlist.owner_id` peut être null.
+- **« Enregistrer »** (`SavePlaylistButton`, `music_saved_playlists`) : action reprise après connexion (genre
+  `save_playlist` de `PendingMusicAction`, texte d'invitation) ; événement `save_playlist`. **Ma bibliothèque** :
+  `LibraryOverview.savedPlaylists` (JAMAIS dans `playlists`, qui alimente « Ajouter à une playlist ») ; entrée
+  « Playlist Rivendy • N titres » avec sa pochette (`LibraryEntry.rivendy`) ; lecture directe filtrée par marché.
+- **Recherche** : `music_search_playlists` appelée avec `music_search` (une panne ne prive pas du reste) ; section
+  « Playlists » filtrée par marché (`country_ids`).
+- Vérifié : types 0 erreur, lint 0, essais 210/210 (dont `music-rivendy` 5/5, `music-logic` 36/36). Écrans PAS vus
+  au navigateur (pas de `npm run dev` sans demande ; aucune playlist Rivendy en ligne pour l'instant).

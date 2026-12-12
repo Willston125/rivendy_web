@@ -10,7 +10,7 @@ import { useAuth } from "@/features/auth/auth-provider";
 import { useDialogs } from "@/features/ui/dialogs";
 import {
   addToPlaylist, createPlaylist, fetchLibraryOverview, likedTrackIds, setFollowing, setLiked,
-  setReleaseSaved, type LibraryOverview, type Playlist,
+  setPlaylistSaved, setReleaseSaved, type LibraryOverview, type Playlist,
 } from "./music-api";
 import {
   artistName, isValidPlaylistName, latestIso, musicSharePath, releaseKindLabel, samePath,
@@ -30,7 +30,8 @@ import { useMusicPlayer, type QueueItem } from "./player/music-player-provider";
 
 /** Une page qui affiche un état (album enregistré, artiste suivi) l'écoute. */
 export const MUSIC_LIBRARY_EVENT = "rivendy:music-library";
-export type LibraryEventDetail = { kind: "save" | "follow"; id: string; on: boolean };
+/** « save_playlist » : une playlist enregistrée ou retirée (audit 23, lot M3). */
+export type LibraryEventDetail = { kind: "save" | "save_playlist" | "follow"; id: string; on: boolean };
 
 type ShareKind = "track" | "release" | "artist" | "playlist";
 
@@ -221,6 +222,12 @@ export function MusicLibraryProvider({ children }: { children: ReactNode }) {
           dialogs.notify(ok ? "Enregistré dans votre bibliothèque" : "Action impossible pour l’instant.", ok ? "success" : "error");
           break;
         }
+        case "save_playlist": {
+          const ok = await setPlaylistSaved(action.id, true);
+          if (ok) emit({ kind: "save_playlist", id: action.id, on: true });
+          dialogs.notify(ok ? "Playlist enregistrée dans votre bibliothèque" : "Action impossible pour l’instant.", ok ? "success" : "error");
+          break;
+        }
         case "follow": {
           const err = await setFollowing(action.id, true);
           if (!err) emit({ kind: "follow", id: action.id, on: true });
@@ -291,6 +298,14 @@ function libraryEntries(o: LibraryOverview): LibraryEntry[] {
       subtitle: `Playlist • ${n(p.music_playlist_items?.[0]?.count ?? 0)}`,
       href: `/music/playlist/${p.id}`, cover: p.covers[0] ?? null, covers: p.covers,
       addedAt: p.updated_at, usedAt: p.updated_at,
+    })),
+    // Lot M3 : playlists enregistrées (Rivendy ou publiques), rangées avec les playlists.
+    ...o.savedPlaylists.map(({ playlist: p, savedAt }): LibraryEntry => ({
+      key: `saved-playlist:${p.id}`, kind: "playlist", id: p.id, title: p.name,
+      subtitle: `${p.is_rivendy ? "Playlist Rivendy" : "Playlist"} • ${n(p.music_playlist_items?.[0]?.count ?? 0)}`,
+      href: `/music/playlist/${p.id}`, cover: p.cover_url ?? null,
+      rivendy: p.is_rivendy ? { tone: p.cover_tone ?? null, image: p.cover_url ?? null } : undefined,
+      addedAt: savedAt, usedAt: savedAt,
     })),
     ...o.albums.map(({ release: r, savedAt }): LibraryEntry => ({
       key: `album:${r.id}`, kind: "album", id: r.id, title: r.title,
