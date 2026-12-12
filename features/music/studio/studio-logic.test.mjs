@@ -160,3 +160,35 @@ test("origines : pays triés sans tenir compte des accents, régions et îles ra
   assert.equal(originLabel(all, "inconnue"), "");
   assert.equal(originLabel(all, null), "");
 });
+
+// ── Audit 23, lot M2 (2026-12-12) : minimum de titres, invités ─────────────
+import { minTracksFor, kindRule, minTracksProblem, initialGuests, guestRpc, guestsProblem } from "./studio-logic.ts";
+
+test("M2 : minimum de titres — Single 1, EP 2, Album 5 ; message de l'envoi et liste « Avant l'envoi »", () => {
+  assert.deepEqual(["single", "ep", "album"].map(minTracksFor), [1, 2, 5]);
+  assert.equal(kindRule("album"), "Album : 5 titres ou plus (30 au plus).");
+  assert.equal(minTracksProblem("album", 3), "Un album compte au moins 5 titres : ajoutez-en 2.");
+  assert.equal(minTracksProblem("ep", 1), "Un EP compte au moins 2 titres : ajoutez-en 1.");
+  assert.equal(minTracksProblem("single", 1), null);
+  const base = { state: "draft", hasCover: true, hasGenre: true, attested: true };
+  const three = [{ hasFile: true }, { hasFile: true }, { hasFile: true }];
+  assert.equal(submitProblem({ ...base, kind: "album", tracks: three }), "Un album compte au moins 5 titres : ajoutez-en 2.");
+  assert.equal(submitProblem({ ...base, kind: "ep", tracks: three }), null);
+  assert.equal(submitProblem({ ...base, tracks: three }), null, "sans type : la règle d'avant");
+  const tracks = submitChecklist({ ...base, kind: "album", tracks: three }).find((c) => c.key === "tracks");
+  assert.deepEqual(tracks, { key: "tracks", ok: false, label: "3 titres sur 5 au moins" });
+  assert.notEqual(studioErrorMessage("too_few_tracks"), "Une erreur est survenue, réessayez.");
+});
+
+test("M2 : invités — l'ancien texte devient un nom libre ; contrôles du serveur ; messages", () => {
+  assert.deepEqual(initialGuests({ featuring: " Said Bacar " }), [{ artist_id: null, name: "Said Bacar", status: "free" }]);
+  assert.deepEqual(initialGuests({ featuring: "X", music_track_guests: [{ artist_id: "z", name: "Zaïna", status: "accepted", position: 1 }] }),
+    [{ artist_id: "z", name: "Zaïna", status: "accepted" }]);
+  assert.deepEqual(guestRpc({ artist_id: "z", name: "Zaïna", status: "pending" }), { artist_id: "z" });
+  assert.deepEqual(guestRpc({ artist_id: null, name: " Said ", status: "free" }), { name: "Said" });
+  assert.equal(guestsProblem(Array.from({ length: 7 }, (_, i) => ({ artist_id: null, name: `G${i}`, status: "free" }))), "6 invités au plus par titre.");
+  assert.match(guestsProblem(Array.from({ length: 6 }, () => ({ artist_id: null, name: "x".repeat(40), status: "free" }))), /200 caractères/);
+  for (const code of ["guest_refused", "lyrics_too_long", "credit_too_long", "rights_too_long", "too_many_guests", "bad_guest"]) {
+    assert.notEqual(studioErrorMessage(code), "Une erreur est survenue, réessayez.", code);
+  }
+});

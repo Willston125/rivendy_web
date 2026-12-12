@@ -10,9 +10,12 @@
 
 /** Colonnes LUES (jamais `select('*')` : les fichiers audio sont fermés aux clients). */
 export const RELEASE_COLUMNS =
-  "id, kind, title, artist_id, artist_name, featuring, description, cover_url, genre_id, country_id, island_id, release_date, is_premium, explicit, featured_rank, published_at, play_artists(name)";
+  "id, kind, title, artist_id, artist_name, featuring, description, cover_url, genre_id, country_id, island_id, release_date, is_premium, explicit, featured_rank, published_at, label_name, p_line, play_artists(name)";
 export const TRACK_COLUMNS =
   "id, release_id, position, title, featuring, duration_seconds, has_preview, audio_status, is_free, explicit, allow_shorts";
+/** Audit 23, lot M2 : page d'une sortie — crédits et invités en plus (les paroles se lisent à part). */
+export const TRACK_RELEASE_PAGE_COLUMNS =
+  `${TRACK_COLUMNS}, credit_authors, credit_composers, credit_producers, music_track_guests(artist_id, name, status, position)`;
 export const ARTIST_COLUMNS = "id, user_id, name, genre, country_id, bio, avatar_url, banner_url, island_id";
 
 export interface MusicRelease {
@@ -32,6 +35,9 @@ export interface MusicRelease {
   explicit?: boolean | null;
   featured_rank?: number | null;
   published_at?: string | null;
+  /** Lot M2 : label et ligne ℗, écrits par l'artiste. */
+  label_name?: string | null;
+  p_line?: string | null;
   play_artists?: { name?: string | null } | null;
   music_release_countries?: Array<{ country_id: string }> | null;
 }
@@ -47,6 +53,11 @@ export interface MusicTrack {
   audio_status?: string | null;
   is_free?: boolean | null;
   explicit?: boolean | null;
+  /** Lot M2 : crédits et invités (page d'une sortie). */
+  credit_authors?: string | null;
+  credit_composers?: string | null;
+  credit_producers?: string | null;
+  music_track_guests?: MusicGuest[] | null;
   music_releases?: MusicRelease | null;
   /** Côté compte, jamais en base du titre : ajouté en favori ou à la playlist, ou dernière écoute (ISO). */
   added_at?: string | null;
@@ -61,6 +72,90 @@ export function artistName(r: Pick<MusicRelease, "artist_name" | "play_artists">
 export function trackSubtitle(t: Pick<MusicTrack, "featuring">, r: MusicRelease | null | undefined): string {
   const feat = t.featuring?.trim() || r?.featuring?.trim();
   return feat ? `${artistName(r)} · feat. ${feat}` : artistName(r);
+}
+
+// ── Lot M2 de l'audit 23 (2026-12-12) : invités, crédits, label et ℗ ────────
+// Miroir de lib/features/musique/logic/musique_credits.dart (app).
+
+/** Invité d'un titre : profil Rivendy (lien une fois ACCEPTÉ) ou nom libre. */
+export interface MusicGuest {
+  artist_id?: string | null;
+  name: string;
+  /** free, pending ou accepted (les refus ne sont jamais lisibles). */
+  status?: string | null;
+  position?: number | null;
+}
+
+/** Invités lus en ligne, dans l'ordre, sans refus ni nom vide. */
+export function guestsOf(t: Pick<MusicTrack, "music_track_guests">): MusicGuest[] {
+  return [...(t.music_track_guests ?? [])]
+    .filter((g) => (g.name ?? "").trim() !== "" && g.status !== "refused")
+    .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0));
+}
+
+/** Un nom de la ligne « feat. » : `artistId` quand il renvoie à la page de l'artiste. */
+export type FeatPart = { name: string; artistId: string | null };
+
+/**
+ * Les invités d'un titre : un profil qui a accepté devient un lien ; un nom
+ * libre ou une demande en attente reste du texte. Sans invités, l'ancien
+ * texte libre du titre, sinon celui de la sortie (comme `trackSubtitle`).
+ */
+export function featParts(t: Pick<MusicTrack, "featuring" | "music_track_guests">, r?: Pick<MusicRelease, "featuring"> | null): FeatPart[] {
+  const guests = guestsOf(t);
+  if (guests.length > 0) {
+    return guests.map((g) => ({ name: g.name.trim(), artistId: g.status === "accepted" && g.artist_id ? g.artist_id : null }));
+  }
+  const legacy = t.featuring?.trim() || r?.featuring?.trim();
+  return legacy ? [{ name: legacy, artistId: null }] : [];
+}
+
+/** Profils invités qui ont accepté, sans doublon (menu « … » : « Aller à l'artiste · Zaïna »). */
+export function linkedGuests(guests: MusicGuest[]): Array<{ artistId: string; name: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ artistId: string; name: string }> = [];
+  for (const g of guests) {
+    if (g.status === "accepted" && g.artist_id && !seen.has(g.artist_id)) {
+      seen.add(g.artist_id);
+      out.push({ artistId: g.artist_id, name: g.name.trim() });
+    }
+  }
+  return out;
+}
+
+/** Rôles des crédits d'un titre, dans l'ordre ; vides omis. */
+export function trackCredits(t: Pick<MusicTrack, "credit_authors" | "credit_composers" | "credit_producers">): Array<{ role: string; names: string }> {
+  const out: Array<{ role: string; names: string }> = [];
+  const add = (role: string, v: string | null | undefined) => { const names = v?.trim(); if (names) out.push({ role, names }); };
+  add("Auteur", t.credit_authors);
+  add("Compositeur", t.credit_composers);
+  add("Producteur", t.credit_producers);
+  return out;
+}
+
+/** Au moins un titre crédité : le bouton « Crédits » s'affiche. */
+export function releaseHasCredits(tracks: Array<Pick<MusicTrack, "credit_authors" | "credit_composers" | "credit_producers">>): boolean {
+  return tracks.some((t) => trackCredits(t).length > 0);
+}
+
+/** Ligne ℗ affichée : avec son symbole devant. */
+export function pLineText(raw: string): string {
+  const t = raw.trim();
+  return t.startsWith("℗") ? t : `℗ ${t}`;
+}
+
+/** Lignes du bas de la page d'une sortie, sous la date : label puis ℗. */
+export function rightsLines(r: Pick<MusicRelease, "label_name" | "p_line">): string[] {
+  const out: string[] = [];
+  if (r.label_name?.trim()) out.push(`Label : ${r.label_name.trim()}`);
+  if (r.p_line?.trim()) out.push(pLineText(r.p_line));
+  return out;
+}
+
+/** Paroles affichables : retours Windows ramenés, bords nettoyés ; null si vide. */
+export function lyricsText(raw: string | null | undefined): string | null {
+  const t = raw?.replace(/\r\n/g, "\n").trim();
+  return t ? t : null;
 }
 
 /** Un titre se lit quand son fichier est prêt. */

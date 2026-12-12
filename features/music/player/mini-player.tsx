@@ -15,6 +15,7 @@ import { useMusicLayoutOptional } from "../music-layout";
 import { artistName, formatPlayerTime, playerDuration, releaseKindLabel } from "../music-logic";
 import { Cover, Equalizer, LikeButton, QueueList, TrackMenuButton, iconButton } from "../music-ui";
 import { CassetteDeck, useMediaQuery, type DeckState } from "./cassette-player";
+import { LyricsButton } from "./lyrics";
 import { useMusicPlayer, useMusicProgress, type QueueItem } from "./music-player-provider";
 
 /**
@@ -436,6 +437,8 @@ function FullPlayer() {
                   <p className="mt-0.5 truncate text-sm text-rvm-soft">
                     <Link href={albumHref} onClick={close} className="hover:text-rvm-text hover:underline">{r.title}</Link> · {releaseKindLabel(r.kind)}
                   </p>
+                  {/* Audit 23, lot M2 (« Paroles 2 ») : seulement si le titre a des paroles. */}
+                  <LyricsButton key={t.id} track={t} release={r} />
                 </div>
                 {/* Favori : un rond vert profond, le cœur citron quand il est aimé (lisible sur le fond clair). */}
                 <span className="rvm-deep mt-9 shrink-0 rounded-full shadow-lg shadow-rvm-deep/25">

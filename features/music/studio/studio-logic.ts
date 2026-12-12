@@ -20,6 +20,12 @@ export const STUDIO = {
   descriptionMax: 1000,
   maxFileBytes: 200 * 1024 * 1024,
   extensions: ["mp3", "m4a", "wav", "flac"],
+  // Audit 23, lot M2 (2026-12-12) : paroles, crédits, label et ℗, invités.
+  lyricsMax: 10000,
+  creditMax: 200,
+  rightsMax: 120,
+  guestsMax: 6,
+  guestNameMax: 80,
 } as const;
 
 export type StudioKind = "single" | "ep" | "album";
@@ -28,6 +34,61 @@ export const STUDIO_KINDS: readonly StudioKind[] = ["single", "ep", "album"];
 /** Titres au plus par type de sortie. */
 export function tracksFor(kind: string): number {
   return kind === "single" ? 3 : kind === "ep" ? 8 : 30;
+}
+
+/** Lot M2 (décision du 11/12) : titres AU MOINS, contrôlés à l'envoi (`too_few_tracks`). */
+export function minTracksFor(kind: string): number {
+  return kind === "single" ? 1 : kind === "ep" ? 2 : 5;
+}
+
+/** Règle du type choisi, sous les boutons du type. */
+export function kindRule(kind: string): string {
+  return kind === "single" ? "Single : 1 à 3 titres." : kind === "ep" ? "EP : 2 à 8 titres." : "Album : 5 titres ou plus (30 au plus).";
+}
+
+/** Minimum non atteint (null : assez) : « Un album compte au moins 5 titres : ajoutez-en 2. » */
+export function minTracksProblem(kind: string, count: number): string | null {
+  const min = minTracksFor(kind);
+  if (count >= min) return null;
+  const who = kind === "single" ? "Un single" : kind === "ep" ? "Un EP" : "Un album";
+  return `${who} compte au moins ${min} titre${min > 1 ? "s" : ""} : ajoutez-en ${min - count}.`;
+}
+
+/** Invité d'un titre : profil Rivendy (une demande lui est envoyée) ou nom libre. */
+export type StudioGuest = { artist_id: string | null; name: string; status: "free" | "pending" | "accepted" };
+
+/** Invités lus en ligne, dans l'ordre (les refus ne sont jamais lisibles). */
+export function guestsFrom(rows: Array<{ artist_id?: string | null; name?: string | null; status?: string | null; position?: number | null }> | null | undefined): StudioGuest[] {
+  return [...(rows ?? [])]
+    .filter((g) => (g.name ?? "").trim() !== "" && g.status !== "refused")
+    .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
+    .map((g) => ({
+      artist_id: g.artist_id ?? null,
+      name: (g.name ?? "").trim(),
+      status: g.status === "pending" || g.status === "accepted" ? g.status : "free",
+    }));
+}
+
+/** À l'ouverture d'un titre : ses invités, sinon l'ancien texte libre en un nom libre. */
+export function initialGuests(t: { featuring?: string | null; music_track_guests?: Parameters<typeof guestsFrom>[0] }): StudioGuest[] {
+  const guests = guestsFrom(t.music_track_guests);
+  if (guests.length > 0) return guests;
+  const legacy = t.featuring?.trim();
+  return legacy ? [{ artist_id: null, name: legacy, status: "free" }] : [];
+}
+
+/** Élément de `p_guests` (music_artist_track_details_save). */
+export function guestRpc(g: StudioGuest): { artist_id: string } | { name: string } {
+  return g.artist_id ? { artist_id: g.artist_id } : { name: g.name.trim() };
+}
+
+/** Ce qui empêche d'enregistrer les invités (null : rien) — miroir du serveur. */
+export function guestsProblem(guests: StudioGuest[]): string | null {
+  if (guests.length > STUDIO.guestsMax) return `${STUDIO.guestsMax} invités au plus par titre.`;
+  if (guests.map((g) => g.name.trim()).join(", ").length > STUDIO.featuringMax) {
+    return `Les noms des invités dépassent ${STUDIO.featuringMax} caractères en tout.`;
+  }
+  return null;
 }
 
 /** Même règle que music_artist_editable_release() : brouillon ou refusée. */
@@ -53,6 +114,8 @@ export function trackStatusLabel(audioStatus: string | null | undefined): string
 
 export type SubmitCheck = {
   state: ReleaseState;
+  /** Lot M2 : type de la sortie (minimum de titres). */
+  kind?: string;
   hasCover: boolean;
   hasGenre: boolean;
   tracks: Array<{ hasFile: boolean }>;
@@ -65,6 +128,8 @@ export function submitProblem(c: SubmitCheck): string | null {
   if (!c.hasCover) return "Ajoutez une pochette.";
   if (!c.hasGenre) return "Choisissez un genre.";
   if (c.tracks.length === 0) return "Ajoutez au moins un titre.";
+  const fewer = c.kind ? minTracksProblem(c.kind, c.tracks.length) : null;
+  if (fewer) return fewer;
   const missing = c.tracks.filter((t) => !t.hasFile).length;
   if (missing > 0) return missing === 1 ? "Un titre n’a pas encore son fichier." : `${missing} titres n’ont pas encore leur fichier.`;
   if (!c.attested) return "Cochez l’attestation des droits.";
@@ -80,10 +145,17 @@ export type ChecklistItem = { key: "cover" | "genre" | "tracks" | "files" | "att
 export function submitChecklist(c: Omit<SubmitCheck, "state">): ChecklistItem[] {
   const n = c.tracks.length;
   const missing = c.tracks.filter((t) => !t.hasFile).length;
+  const min = c.kind ? minTracksFor(c.kind) : 1;
   return [
     { key: "cover", ok: c.hasCover, label: c.hasCover ? "Pochette ajoutée" : "Ajoutez une pochette" },
     { key: "genre", ok: c.hasGenre, label: c.hasGenre ? "Genre choisi" : "Choisissez un genre" },
-    { key: "tracks", ok: n > 0, label: n > 0 ? `${n} titre${n > 1 ? "s" : ""}` : "Ajoutez au moins un titre" },
+    {
+      key: "tracks",
+      ok: n >= min && n > 0,
+      label: n === 0 ? "Ajoutez au moins un titre"
+        : n < min ? `${n} titre${n > 1 ? "s" : ""} sur ${min} au moins`
+        : `${n} titre${n > 1 ? "s" : ""}`,
+    },
     {
       key: "files",
       ok: n > 0 && missing === 0,
@@ -164,6 +236,17 @@ export function studioErrorMessage(code: string | null | undefined): string {
     case "bad_key": return "L’envoi n’a pas été reconnu, recommencez l’ajout du fichier.";
     case "attach_failed": return "Le fichier est arrivé mais n’a pas pu être rattaché au titre, réessayez.";
     case "lookup_failed": return "Le stockage n’a pas pu vérifier le fichier, réessayez dans un instant.";
+    // Lot M2 (audit 23).
+    case "too_few_tracks": return "Ce type de sortie demande plus de titres.";
+    case "lyrics_too_long": return `Les paroles dépassent ${STUDIO.lyricsMax} caractères.`;
+    case "credit_too_long": return `Un crédit dépasse ${STUDIO.creditMax} caractères.`;
+    case "rights_too_long": return `Le label ou la ligne ℗ dépasse ${STUDIO.rightsMax} caractères.`;
+    case "too_many_guests": return `${STUDIO.guestsMax} invités au plus par titre.`;
+    case "bad_guest": return "Un invité n’a pas été reconnu : retirez-le puis ajoutez-le de nouveau.";
+    case "guest_is_owner": return "Vous ne pouvez pas vous inviter vous-même.";
+    case "duplicate_guest": return "Ce profil est déjà invité sur ce titre.";
+    case "guest_refused": return "Cet artiste a refusé d’être crédité sur ce titre.";
+    case "not_found": return "Introuvable : la demande a peut-être été retirée.";
     default: return "Une erreur est survenue, réessayez.";
   }
 }

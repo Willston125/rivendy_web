@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { ChevronRight, Disc3, Plus } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
+import { useDialogs } from "@/features/ui/dialogs";
 import { artistStatusOf } from "@/features/play/clips/clips-logic";
 import { cn } from "@/lib/utils/cn";
 import { addedAtLabel, releaseKindLabel, releaseState, releaseStateLabel, type ReleaseState } from "../music-logic";
 import { loginHref } from "../music-pending";
 import { Cover, EmptyState, ListSkeleton, primaryButton, secondaryButton, useLoad } from "../music-ui";
-import { fetchMyArtist, fetchStudioReleases, fetchStudioStats } from "./studio-api";
+import { answerFeaturing, fetchFeaturings, fetchMyArtist, fetchStudioReleases, fetchStudioStats, StudioError, type StudioFeaturing } from "./studio-api";
 import { playsLabel } from "./studio-logic";
 import { ARTIST_SPACE, NEW_RELEASE_PATH, releaseEditPath } from "./studio-paths";
 
@@ -95,6 +96,92 @@ export function StudioReleaseList({ artistId, limit }: { artistId: string; limit
   );
 }
 
+/**
+ * Audit 23, lot M2 (canevas « l'invitée donne son accord ») : les demandes de
+ * featuring en carte vert profond, puis « Mes featurings » (retirer son nom).
+ * Miroir de l'app (musique_studio_screen.dart).
+ */
+export function StudioFeaturings({ artistId }: { artistId: string }) {
+  const dialogs = useDialogs();
+  const list = useLoad(`studio-featurings:${artistId}`, () => fetchFeaturings());
+  const [busy, setBusy] = useState<string | null>(null);
+  const items = list.data ?? [];
+  const pending = items.filter((f) => f.status === "pending");
+  const accepted = items.filter((f) => f.status !== "pending");
+  if (items.length === 0) return null;
+
+  async function answer(f: StudioFeaturing, accept: boolean) {
+    if (!accept && f.status !== "pending") {
+      const ok = await dialogs.confirm({
+        title: "Retirer votre nom ?",
+        message: `« ${f.track_title} » ne sera plus dans vos apparitions, et votre nom sort du titre.`,
+        confirmLabel: "Retirer",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setBusy(f.track_id);
+    try {
+      await answerFeaturing(f.track_id, accept);
+      dialogs.notify(accept ? `« ${f.track_title} » est dans vos apparitions.` : `Votre nom est retiré de « ${f.track_title} ».`, "success");
+      list.reload();
+    } catch (e) {
+      dialogs.notify(e instanceof StudioError ? e.message : "Une erreur est survenue, réessayez.", "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="mb-5 flex flex-col gap-3">
+      {pending.map((f) => (
+        <section key={f.track_id} aria-label="Demande de featuring" className="rvm-deep rounded-[18px] p-4">
+          <div className="flex gap-3">
+            <span className="shrink-0 rounded-[10px] border-2 border-rvm-accent">
+              <Cover url={f.cover_url} size={160} alt="" rounded="rounded-lg" className="h-14 w-14" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[11px] font-extrabold uppercase tracking-[0.1em] text-white/85">Demande de featuring</span>
+              <span className="mt-0.5 block text-[15px] font-bold leading-snug">{f.artist_name} souhaite vous créditer sur « {f.track_title} »</span>
+              <span className="mt-0.5 block text-[12.5px] text-white/85">{releaseKindLabel(f.release_kind)} {f.release_title}</span>
+            </span>
+          </div>
+          <p className="mt-3 text-[13px] leading-relaxed text-white/90">
+            Si vous acceptez, le titre s’ajoute à votre page, dans « Apparitions ». Vous pourrez le retirer à tout moment.
+          </p>
+          <div className="mt-3.5 flex flex-wrap gap-2.5">
+            <button type="button" disabled={busy === f.track_id} onClick={() => void answer(f, true)} className={primaryButton}>Accepter</button>
+            <button type="button" disabled={busy === f.track_id} onClick={() => void answer(f, false)}
+              className="inline-flex h-11 items-center rounded-full border border-white/70 px-5 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-40">
+              Refuser
+            </button>
+          </div>
+        </section>
+      ))}
+      {accepted.length > 0 ? (
+        <section aria-label="Mes featurings" className="rounded-2xl border border-rvm-line bg-rvm-surface p-3">
+          <h2 className="px-1 text-[15px] font-bold">Mes featurings</h2>
+          <ul className="mt-1.5 flex flex-col">
+            {accepted.map((f) => (
+              <li key={f.track_id} className="flex items-center gap-3 rounded-xl px-1 py-1.5">
+                <Link href={`/music/album/${f.release_id}`} className="flex min-w-0 flex-1 items-center gap-3 hover:underline">
+                  <Cover url={f.cover_url} size={160} alt="" rounded="rounded" className="h-11 w-11 shrink-0" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-semibold">{f.track_title}</span>
+                    <span className="block truncate text-[12.5px] text-rvm-soft">{f.artist_name} · {f.release_title}</span>
+                  </span>
+                </Link>
+                <button type="button" disabled={busy === f.track_id} onClick={() => void answer(f, false)}
+                  className="h-9 shrink-0 rounded-full px-3 text-sm font-bold text-red-700 hover:bg-red-50 disabled:opacity-40">Retirer</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
 /** Page « Mes sorties » du studio (/music/studio). */
 export function StudioReleasesView() {
   const { user, loading } = useAuth();
@@ -140,6 +227,7 @@ export function StudioReleasesView() {
               action={<Link href={`${ARTIST_SPACE}#profil`} className={primaryButton}>Mon profil artiste</Link>} />
           ) : (
             <>
+              <StudioFeaturings artistId={artist.id} />
               <StudioReleaseList artistId={artist.id} />
               <p className="mt-4 text-[12.5px] leading-snug text-rvm-muted">Mêmes sorties que dans l’application : un brouillon commencé ici se reprend là-bas, et inversement.</p>
             </>

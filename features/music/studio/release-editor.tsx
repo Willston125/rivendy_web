@@ -3,10 +3,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronUp, Circle, Clock, Globe2, ImagePlus, Loader2,
-  MoreVertical, Plus, Upload, WifiOff,
+  MoreVertical, PenLine, Plus, Search, Upload, UserPlus, UserRound, WifiOff, X,
 } from "lucide-react";
 import { DialogShell } from "@/components/ui/dialog-shell";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -17,14 +17,15 @@ import { cn } from "@/lib/utils/cn";
 import { fetchGenres, type MusicGenre } from "../music-api";
 import { releaseKindLabel, releaseState, type ReleaseState } from "../music-logic";
 import { loginHref } from "../music-pending";
-import { EmptyState, ListSkeleton, primaryButton, secondaryButton } from "../music-ui";
+import { Cover, EmptyState, ListSkeleton, primaryButton, secondaryButton } from "../music-ui";
 import {
-  deleteRelease, deleteTrack, fetchMyArtist, fetchOrigins, fetchStudioRelease, reorderTracks, saveRelease, saveTrack,
-  StudioError, submitRelease, uploadCover, withdrawRelease, type MyArtist, type StudioRelease, type StudioTrack,
+  deleteRelease, deleteTrack, fetchMyArtist, fetchOrigins, fetchStudioRelease, reorderTracks, saveRelease, saveRights, saveTrack,
+  saveTrackTexts, searchArtists, StudioError, submitRelease, uploadCover, withdrawRelease, type MyArtist, type StudioRelease,
+  type StudioTrack,
 } from "./studio-api";
 import {
-  fileProblem, isEditable, isoDay, megabytesLabel, originGroups, STUDIO, STUDIO_KINDS, submitChecklist, submitProblem,
-  titleFromFile, trackHasFile, trackStatusLabel, tracksFor, type Origin,
+  fileProblem, guestsProblem, initialGuests, isEditable, isoDay, kindRule, megabytesLabel, originGroups, STUDIO, STUDIO_KINDS,
+  submitChecklist, submitProblem, titleFromFile, trackHasFile, trackStatusLabel, tracksFor, type Origin, type StudioGuest,
 } from "./studio-logic";
 import { ARTIST_SPACE, releaseEditPath, STUDIO_PATH } from "./studio-paths";
 import { ReleaseStateChip } from "./studio-releases";
@@ -71,6 +72,9 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
   const [islandId, setIslandId] = useState("");
   const [date, setDate] = useState("");
   const [explicit, setExplicit] = useState(false);
+  // Audit 23, lot M2 : label et ligne ℗.
+  const [labelName, setLabelName] = useState("");
+  const [pLine, setPLine] = useState("");
   const [cover, setCover] = useState<Picked | null>(null);
   const [attested, setAttested] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -120,6 +124,8 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
         setIslandId(r.island_id ?? "");
         setDate(r.release_date ?? "");
         setExplicit(r.explicit);
+        setLabelName(r.label_name ?? "");
+        setPLine(r.p_line ?? "");
       } else if (isNew) {
         // Nouvelle sortie : l'origine de l'artiste par défaut (modifiable), comme l'app.
         setIslandId(a?.island_id ?? "");
@@ -192,6 +198,8 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
         id: release?.id ?? null, kind, title: t, featuring, description, coverUrl,
         genreId: genreId || null, islandId: islandId || null, releaseDate: date ? new Date(`${date}T12:00:00`) : null, explicit,
       });
+      // Lot M2 : label et ℗ par leur propre fonction (la signature de music_artist_release_save ne change pas).
+      await saveRights(id, labelName, pLine);
       if (!release) {
         dialogs.notify("Sortie créée : ajoutez maintenant vos titres.", "success");
         router.replace(releaseEditPath(id));
@@ -205,6 +213,22 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
     } catch (e) {
       setProblem(errorText(e));
       return null;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Lot M2 : label et ℗ d'une sortie qui n'est plus un brouillon (le reste est figé). */
+  async function saveRightsOnly() {
+    if (!release) return;
+    setSaving(true);
+    setProblem(null);
+    try {
+      await saveRights(release.id, labelName, pLine);
+      await reload();
+      dialogs.notify("Label et ligne ℗ enregistrés.", "success");
+    } catch (e) {
+      setProblem(errorText(e));
     } finally {
       setSaving(false);
     }
@@ -304,21 +328,27 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
     }
   }
 
-  async function saveTrackDetails(t: StudioTrack, v: { title: string; featuring: string; explicit: boolean; allowShorts: boolean }) {
-    if (!release) return false;
+  async function saveTrackDetails(t: StudioTrack, v: TrackValues): Promise<string | null> {
+    if (!release) return "La sortie n’est pas chargée.";
     try {
-      await saveTrack({ id: t.id, releaseId: release.id, ...v });
+      // Brouillon : titre, contenu explicite et Shorts ; la ligne « feat. » d'avant
+      // est renvoyée telle quelle, la base la recalcule depuis les invités.
+      if (editable) {
+        await saveTrack({ id: t.id, releaseId: release.id, title: v.title, featuring: t.featuring ?? "", explicit: v.explicit, allowShorts: v.allowShorts });
+      }
+      await saveTrackTexts({ trackId: t.id, guests: v.guests, lyrics: v.lyrics, authors: v.authors, composers: v.composers, producers: v.producers });
       await reload();
-      return true;
+      dialogs.notify("Titre enregistré.", "success");
+      return null;
     } catch (e) {
-      dialogs.notify(errorText(e), "error");
-      return false;
+      return errorText(e);
     }
   }
 
   // ── Envoi, retrait, suppression ───────────────────────────────────────────
 
   const checks = {
+    kind: release?.kind ?? kind,
     hasCover: !!(cover || release?.cover_url),
     hasGenre: !!genreId,
     tracks: tracks.map((t) => ({ hasFile: trackHasFile(t.audio_status) })),
@@ -481,7 +511,7 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
                   </button>
                 ))}
               </div>
-              <span className="text-[12.5px] text-rvm-muted">Nombre de titres au plus.</span>
+              <span className="text-[12.5px] font-semibold text-rvm-ink-accent">{kindRule(kind)}</span>
             </div>
             <Field id={`${ids}-title`} label="Titre de la sortie">
               <input id={`${ids}-title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={STUDIO.titleMax}
@@ -522,6 +552,24 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
                 className="h-6 w-6 shrink-0 cursor-pointer accent-[#0B7A6E]" />
             </label>
           </fieldset>
+          {/* Lot M2 : label et ℗, modifiables tant que la sortie n'est pas retirée. */}
+          <fieldset disabled={state === "archived"} className="flex flex-col gap-4">
+            <Field id={`${ids}-label`} label="Label (facultatif)">
+              <input id={`${ids}-label`} value={labelName} onChange={(e) => setLabelName(e.target.value)} maxLength={STUDIO.rightsMax}
+                autoComplete="off" className={cn(field, "h-12")} />
+            </Field>
+            <Field id={`${ids}-pline`} label="Ligne ℗ (facultatif)"
+              hint={`Qui détient l’enregistrement, par exemple « ℗ ${Number(maxDate.slice(0, 4)) - 1} Mwezi Records ». Affichée en bas de la page de la sortie.`}>
+              <input id={`${ids}-pline`} value={pLine} onChange={(e) => setPLine(e.target.value)} maxLength={STUDIO.rightsMax}
+                autoComplete="off" className={cn(field, "h-12")} />
+            </Field>
+            {!editable && state !== "archived" ? (
+              <button type="button" disabled={saving} onClick={() => void saveRightsOnly()}
+                className={cn(secondaryButton, "h-11 self-start border-rvm-ink-accent text-rvm-ink-accent")}>
+                Enregistrer le label et le ℗
+              </button>
+            ) : null}
+          </fieldset>
           {editable ? (
             <button type="button" disabled={saving} onClick={() => void saveInfo()}
               className={cn(release ? secondaryButton : primaryButton, "h-12 w-full", release && "border-rvm-ink-accent text-rvm-ink-accent")}>
@@ -559,6 +607,7 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
                 <ol className="flex flex-col gap-2">
                   {tracks.map((t, i) => (
                     <TrackRow key={t.id} track={t} index={i} count={tracks.length} upload={uploads.get(t.id) ?? null} editable={editable}
+                      textsEditable={state !== "archived"}
                       onMove={(d) => void move(i, d)} onEdit={() => setEditTrack(t)} onFile={() => chooseFiles(t)}
                       onRemove={() => void removeTrack(t)} />
                   ))}
@@ -627,8 +676,8 @@ export function ReleaseEditor({ releaseId }: { releaseId: string }) {
       </div>
 
       {editTrack ? (
-        <TrackDialog track={editTrack} onClose={() => setEditTrack(null)}
-          onSave={async (v) => { if (await saveTrackDetails(editTrack, v)) setEditTrack(null); }} />
+        <TrackDialog track={editTrack} canEditBase={editable} ownArtistId={artist?.id ?? null} onClose={() => setEditTrack(null)}
+          onSave={async (v) => { const err = await saveTrackDetails(editTrack, v); if (!err) setEditTrack(null); return err; }} />
       ) : null}
     </div>
   );
@@ -665,13 +714,17 @@ function StateBanner({ state, reason, preparing }: { state: ReleaseState; reason
   return <p className={cn("mt-3 max-w-3xl rounded-xl border p-3 text-sm leading-relaxed text-rvm-text", c.tone)}>{c.text}</p>;
 }
 
-function TrackRow({ track: t, index, count, upload, editable, onMove, onEdit, onFile, onRemove }: {
+function TrackRow({ track: t, index, count, upload, editable, textsEditable, onMove, onEdit, onFile, onRemove }: {
   track: StudioTrack; index: number; count: number; upload: UploadItem | null; editable: boolean;
+  /** Lot M2 : invités, paroles et crédits se modifient aussi en vérification ou en ligne. */
+  textsEditable: boolean;
   onMove: (delta: -1 | 1) => void; onEdit: () => void; onFile: () => void; onRemove: () => void;
 }) {
   const [menu, setMenu] = useState(false);
   const missing = !trackHasFile(t.audio_status);
-  const extras = [t.featuring ? `feat. ${t.featuring}` : "", t.explicit ? "Explicite" : "", t.allow_shorts === false ? "Shorts fermés" : ""].filter(Boolean);
+  const credits = [t.credit_authors, t.credit_composers, t.credit_producers].some((c) => (c ?? "").trim() !== "");
+  const extras = [t.featuring ? `feat. ${t.featuring}` : "", t.explicit ? "Explicite" : "", t.allow_shorts === false ? "Shorts fermés" : "",
+    t.lyrics?.trim() ? "Paroles" : "", credits ? "Crédits" : ""].filter(Boolean);
 
   let status: ReactNode;
   if (upload?.status === "uploading" || upload?.status === "queued") {
@@ -740,6 +793,11 @@ function TrackRow({ track: t, index, count, upload, editable, onMove, onEdit, on
             </>
           ) : null}
         </span>
+      ) : textsEditable ? (
+        <button type="button" onClick={onEdit} aria-label={`Invités, paroles et crédits de « ${t.title} »`} title="Invités, paroles et crédits"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-rvm-ink-accent hover:bg-rvm-raised">
+          <PenLine className="h-5 w-5" aria-hidden />
+        </button>
       ) : null}
     </li>
   );
@@ -754,48 +812,235 @@ function MenuItem({ onClick, danger = false, children }: { onClick: () => void; 
   );
 }
 
-/** « Titre » : la fenêtre de l'app — titre, featuring, contenu explicite, ouvert aux Shorts. */
-function TrackDialog({ track, onClose, onSave }: {
-  track: StudioTrack; onClose: () => void;
-  onSave: (v: { title: string; featuring: string; explicit: boolean; allowShorts: boolean }) => Promise<void>;
+type TrackValues = {
+  title: string; explicit: boolean; allowShorts: boolean; guests: StudioGuest[];
+  lyrics: string; authors: string; composers: string; producers: string;
+};
+
+/**
+ * Audit 23, lot M2 (« Studio 1 », 2026-12-12) : la fenêtre d'un titre en
+ * quatre rubriques — titre, invités, paroles, crédits — et un seul
+ * « Enregistrer ». Hors brouillon, le titre se lit ; invités, paroles et
+ * crédits se modifient. Miroir de l'app (musique_track_sheet.dart).
+ */
+function TrackDialog({ track, canEditBase, ownArtistId, onClose, onSave }: {
+  track: StudioTrack; canEditBase: boolean; ownArtistId: string | null; onClose: () => void;
+  /** Rend le message d'erreur, ou null si c'est enregistré. */
+  onSave: (v: TrackValues) => Promise<string | null>;
 }) {
   const ids = useId();
   const [title, setTitle] = useState(track.title);
-  const [featuring, setFeaturing] = useState(track.featuring ?? "");
   const [explicit, setExplicit] = useState(track.explicit);
   const [shorts, setShorts] = useState(track.allow_shorts !== false);
+  const [guests, setGuests] = useState<StudioGuest[]>(() => initialGuests(track));
+  const [lyrics, setLyrics] = useState(track.lyrics ?? "");
+  const [authors, setAuthors] = useState(track.credit_authors ?? "");
+  const [composers, setComposers] = useState(track.credit_composers ?? "");
+  const [producers, setProducers] = useState(track.credit_producers ?? "");
+  const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const bad = title.trim().length < 1 || title.trim().length > STUDIO.titleMax;
+  const [error, setError] = useState<string | null>(null);
+  const bad = canEditBase && (title.trim().length < 1 || title.trim().length > STUDIO.titleMax);
+  const section = "text-[12px] font-extrabold uppercase tracking-[0.1em] text-rvm-soft";
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (bad) return;
+    const problemText = guestsProblem(guests);
+    if (problemText) {
+      setError(problemText);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const err = await onSave({ title, explicit, allowShorts: shorts, guests, lyrics, authors, composers, producers });
+    setBusy(false);
+    if (err) setError(err);
+  }
+
   return (
     <DialogShell onClose={onClose} labelledBy={`${ids}-t`} layerClassName="z-[75]"
-      panelClassName="rvm-scope w-full max-w-md rounded-t-3xl border border-rvm-line bg-rvm-surface p-5 text-rvm-text shadow-2xl sm:rounded-3xl">
-      <form onSubmit={async (e) => { e.preventDefault(); if (bad) return; setBusy(true); await onSave({ title, featuring, explicit, allowShorts: shorts }); setBusy(false); }}
-        className="flex flex-col gap-4">
-        <h2 id={`${ids}-t`} className="font-rvm-display text-[22px] font-black">Titre</h2>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${ids}-title`} className={label}>Titre</label>
-          <input id={`${ids}-title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={STUDIO.titleMax} className={cn(field, "h-12")} />
+      panelClassName="rvm-scope flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-3xl border border-rvm-line bg-rvm-surface text-rvm-text shadow-2xl sm:rounded-3xl">
+      <form onSubmit={(e) => void submit(e)} className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 px-5 pb-2 pt-5">
+          <h2 id={`${ids}-t`} className="min-w-0 flex-1 font-rvm-display text-[22px] font-black">Modifier le titre</h2>
+          <button type="button" onClick={onClose} aria-label="Fermer"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-rvm-soft hover:bg-rvm-raised">
+            <X className="h-5 w-5" aria-hidden />
+          </button>
         </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${ids}-feat`} className={label}>Featuring (facultatif)</label>
-          <input id={`${ids}-feat`} value={featuring} onChange={(e) => setFeaturing(e.target.value)} maxLength={STUDIO.featuringMax} className={cn(field, "h-12")} />
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pb-5">
+          <p className={section}>Titre</p>
+          {canEditBase ? (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={`${ids}-title`} className={label}>Titre</label>
+                <input id={`${ids}-title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={STUDIO.titleMax} className={cn(field, "h-12")} />
+              </div>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                <span className="flex-1 text-[15px] font-semibold">Contenu explicite</span>
+                <input type="checkbox" role="switch" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-6 w-6 accent-[#0B7A6E]" />
+              </label>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                <span className="flex flex-1 flex-col">
+                  <span className="text-[15px] font-semibold">Ouvert aux Shorts</span>
+                  <span className="text-[12.5px] text-rvm-muted">Les créateurs peuvent l’utiliser comme son.</span>
+                </span>
+                <input type="checkbox" role="switch" checked={shorts} onChange={(e) => setShorts(e.target.checked)} className="h-6 w-6 accent-[#0B7A6E]" />
+              </label>
+            </>
+          ) : (
+            <div>
+              <p className="text-[15px] font-bold">{track.title}</p>
+              <p className="text-[12.5px] text-rvm-muted">Le titre, le contenu explicite et les Shorts se changent tant que la sortie est un brouillon.</p>
+            </div>
+          )}
+
+          <p className={cn(section, "mt-2")}>Invités</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {guests.map((g, i) => (
+              <span key={`${g.artist_id ?? g.name}-${i}`} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-rvm-raised pl-3 pr-1 text-sm font-semibold">
+                {g.artist_id ? <UserRound className="h-4 w-4 text-rvm-ink-accent" aria-hidden /> : null}
+                {g.name}{g.status === "pending" ? <span className="font-normal text-rvm-soft"> · en attente</span> : null}
+                <button type="button" onClick={() => setGuests(guests.filter((_, j) => j !== i))} aria-label={`Retirer ${g.name}`}
+                  className="grid h-7 w-7 place-items-center rounded-full text-rvm-soft hover:bg-rvm-text/10"><X className="h-4 w-4" aria-hidden /></button>
+              </span>
+            ))}
+            <button type="button" onClick={() => setPicking((v) => !v)} disabled={!picking && guests.length >= STUDIO.guestsMax} aria-expanded={picking}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-rvm-line px-3.5 text-sm font-semibold hover:border-rvm-ink-accent disabled:opacity-40">
+              <UserPlus className="h-4 w-4 text-rvm-ink-accent" aria-hidden /> Ajouter un invité
+            </button>
+          </div>
+          {picking ? <GuestPicker guests={guests} ownArtistId={ownArtistId} onChange={setGuests} onDone={() => setPicking(false)} /> : null}
+
+          <p className={cn(section, "mt-2")}>Paroles</p>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${ids}-lyrics`} className="sr-only">Paroles (facultatif)</label>
+            <textarea id={`${ids}-lyrics`} value={lyrics} onChange={(e) => setLyrics(e.target.value)} maxLength={STUDIO.lyricsMax} rows={8}
+              placeholder="Un vers par ligne, une ligne vide entre deux couplets." className={cn(field, "min-h-[160px] resize-y py-3 leading-relaxed")} />
+            <span className="flex justify-between gap-3 text-[12.5px] text-rvm-muted">
+              <span>Affichées telles quelles dans le lecteur. L’équipe Rivendy peut les corriger.</span>
+              <span className="shrink-0 tabular-nums">{lyrics.length} / {STUDIO.lyricsMax.toLocaleString("fr-FR")}</span>
+            </span>
+          </div>
+
+          <p className={cn(section, "mt-2")}>Crédits</p>
+          {([["authors", "Auteur(s) des paroles", authors, setAuthors], ["composers", "Compositeur(s)", composers, setComposers],
+            ["producers", "Producteur(s)", producers, setProducers]] as const).map(([key, text, value, set]) => (
+            <div key={key} className="flex flex-col gap-1.5">
+              <label htmlFor={`${ids}-${key}`} className={label}>{text}</label>
+              <input id={`${ids}-${key}`} value={value} onChange={(e) => set(e.target.value)} maxLength={STUDIO.creditMax} className={cn(field, "h-12")} />
+            </div>
+          ))}
+          {error ? <p role="alert" className="text-sm font-semibold text-red-700">{error}</p> : null}
         </div>
-        <label className="flex min-h-11 cursor-pointer items-center gap-3">
-          <span className="flex-1 text-[15px] font-semibold">Contenu explicite</span>
-          <input type="checkbox" role="switch" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} className="h-6 w-6 accent-[#0B7A6E]" />
-        </label>
-        <label className="flex min-h-11 cursor-pointer items-center gap-3">
-          <span className="flex flex-1 flex-col">
-            <span className="text-[15px] font-semibold">Ouvert aux Shorts</span>
-            <span className="text-[12.5px] text-rvm-muted">Les créateurs peuvent l’utiliser comme son.</span>
-          </span>
-          <input type="checkbox" role="switch" checked={shorts} onChange={(e) => setShorts(e.target.checked)} className="h-6 w-6 accent-[#0B7A6E]" />
-        </label>
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 border-t border-rvm-line px-5 py-3">
           <button type="button" onClick={onClose} className="h-11 rounded-full px-4 text-sm font-bold text-rvm-text hover:bg-rvm-raised">Annuler</button>
-          <button type="submit" disabled={busy || bad} className={primaryButton}>Enregistrer</button>
+          <button type="submit" disabled={busy || bad} className={primaryButton}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null} Enregistrer
+          </button>
         </div>
       </form>
     </DialogShell>
+  );
+}
+
+/**
+ * « Ajouter un invité » (lot M2) : un artiste de Rivendy (il reçoit une
+ * demande) ou un nom libre (du texte, sans lien).
+ */
+function GuestPicker({ guests, ownArtistId, onChange, onDone }: {
+  guests: StudioGuest[]; ownArtistId: string | null; onChange: (g: StudioGuest[]) => void; onDone: () => void;
+}) {
+  const ids = useId();
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<Array<{ id: string; name: string; subtitle: string; avatarUrl: string | null }>>([]);
+  const [phase, setPhase] = useState<"idle" | "loading" | "failed">("idle");
+  const [free, setFree] = useState("");
+  const full = guests.length >= STUDIO.guestsMax;
+  const small = "text-[12px] font-extrabold uppercase tracking-[0.1em] text-rvm-soft";
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setHits([]);
+      setPhase("idle");
+      return;
+    }
+    let alive = true;
+    setPhase("loading");
+    const timer = window.setTimeout(() => {
+      searchArtists(q, ownArtistId).then(
+        (h) => { if (alive) { setHits(h); setPhase("idle"); } },
+        () => { if (alive) setPhase("failed"); },
+      );
+    }, 300);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [query, ownArtistId]);
+
+  const chosen = (id: string) => guests.some((g) => g.artist_id === id);
+  const toggle = (h: { id: string; name: string }) => {
+    if (chosen(h.id)) onChange(guests.filter((g) => g.artist_id !== h.id));
+    else if (!full) onChange([...guests, { artist_id: h.id, name: h.name, status: "pending" }]);
+  };
+  const addFree = () => {
+    const name = free.trim().slice(0, STUDIO.guestNameMax);
+    if (!name || full) return;
+    onChange([...guests, { artist_id: null, name, status: "free" }]);
+    setFree("");
+  };
+
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-rvm-line bg-rvm-ground p-3.5">
+      <label htmlFor={`${ids}-q`} className="sr-only">Rechercher un artiste Rivendy</label>
+      <span className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-rvm-soft" aria-hidden />
+        <input id={`${ids}-q`} type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off"
+          onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+          placeholder="Rechercher un artiste Rivendy" className={cn(field, "h-12 pl-10")} />
+      </span>
+      <p className={small}>Artistes sur Rivendy</p>
+      {phase === "loading" ? <p className="text-sm text-rvm-soft">Recherche…</p>
+        : phase === "failed" ? <p className="text-sm text-rvm-soft">Recherche impossible. Vérifiez votre connexion.</p>
+        : query.trim().length >= 2 && hits.length === 0 ? <p className="text-sm text-rvm-soft">Aucun artiste trouvé : ajoutez son nom plus bas.</p>
+        : hits.length === 0 ? <p className="text-[13px] text-rvm-muted">Tapez au moins 2 lettres de son nom.</p> : null}
+      {hits.length ? (
+        <ul className="flex flex-col gap-1">
+          {hits.map((h) => (
+            <li key={h.id} className="flex items-center gap-3">
+              <Cover url={h.avatarUrl} size={160} alt="" className="h-10 w-10 shrink-0" rounded="rounded-full" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-bold">{h.name}</span>
+                <span className="block truncate text-[12.5px] text-rvm-muted">{h.subtitle}</span>
+              </span>
+              <button type="button" onClick={() => toggle(h)} disabled={!chosen(h.id) && full} aria-pressed={chosen(h.id)}
+                className={cn("h-9 shrink-0 rounded-full px-3.5 text-sm font-bold transition disabled:opacity-40",
+                  chosen(h.id) ? "bg-rvm-text text-white" : "border border-rvm-line text-rvm-text hover:border-rvm-ink-accent")}>
+                {chosen(h.id) ? "Dans le titre" : "Inviter"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {guests.some((g) => g.artist_id && g.status === "pending") ? (
+        <p className="rounded-xl bg-rvm-raised px-3 py-2.5 text-[13px] leading-snug">
+          Un artiste invité reçoit une demande. Le titre s’ajoute à sa page après son accord ; d’ici là, son nom s’affiche sans lien.
+        </p>
+      ) : null}
+      <p className={cn(small, "mt-1 border-t border-rvm-line pt-3")}>Pas sur Rivendy ?</p>
+      <p className="text-[13px] text-rvm-soft">Écrivez son nom : il s’affiche sur le titre, sans lien.</p>
+      <div className="flex gap-2">
+        <label htmlFor={`${ids}-free`} className="sr-only">Nom de l’invité</label>
+        <input id={`${ids}-free`} value={free} onChange={(e) => setFree(e.target.value)} maxLength={STUDIO.guestNameMax} autoComplete="off"
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addFree(); } }}
+          placeholder="Nom de l’invité" className={cn(field, "h-11 min-w-0 flex-1")} />
+        <button type="button" onClick={addFree} disabled={full || !free.trim()}
+          className="h-11 shrink-0 rounded-full border border-rvm-line px-4 text-sm font-bold hover:border-rvm-ink-accent disabled:opacity-40">
+          Ajouter
+        </button>
+      </div>
+      {full ? <p className="text-[12.5px] text-rvm-muted">{STUDIO.guestsMax} invités au plus par titre.</p> : null}
+      <button type="button" onClick={onDone} className={cn(primaryButton, "self-end")}>Terminé</button>
+    </div>
   );
 }

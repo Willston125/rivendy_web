@@ -881,3 +881,24 @@ le site masquait déjà les genres vides et avait déjà Aléatoire et « Plus d
   Rivendy veille au respect des droits » ; menu Publier (`features/publish/publish-menu.tsx`) : « Single, EP ou album,
   publié par vous ; Rivendy veille au respect des droits ».
 - Essais : `node --test features/music/music-logic.test.mjs` 34/34 ; `tsc` 0 ; lint 0.
+
+## Rivendy Musique, lot M2 de l'audit 23 (2026-12-12, branche `feat/musique-m2`)
+
+Décisions du 11/12 (toutes « recommandé ») et phrase Supabase du 12/12 ; écrans des recommandations du canevas
+« lot M2, propositions » (« Paroles 2, Crédits 3, Invités 1, Studio 1 », accord de l'invité). Miroir de l'app
+(`feat/musique-m2` de rivendy_app). SQL `20261212_1000…_1030_musique_m2_*` APPLIQUÉ le 12/12 (dashboard `master`
+`5a5bd21`) ; le fichier 5 (minimum à l'envoi) attend la prochaine version de l'app.
+- **Lecture** : `featParts`, `linkedGuests`, `trackCredits`, `rightsLines`, `lyricsText` (`music-logic.ts`) ;
+  `RELEASE_COLUMNS` + `label_name, p_line` ; `TRACK_RELEASE_PAGE_COLUMNS` (crédits + `music_track_guests`) pour la
+  page d'une sortie seulement ; `fetchLyrics` (paroles à part, jamais dans les listes), `fetchLinkedGuests`,
+  `fetchAppearances` (`music-api.ts`).
+- **Écrans** : sous-titre des titres « Artiste · feat. Invité » avec lien pour un invité qui a accepté
+  (`TrackSubtitleLinks`, `music-ui.tsx`) ; menu « … » : « Aller à l'artiste · Nom » par invité lié ; page d'une
+  sortie : label et ℗ sous la date, bouton « Crédits » → fenêtre (`music-credits.tsx`) ; page artiste : rayon
+  « Apparitions » ; lecteur agrandi : bouton « Paroles » → vue plein écran vert profond (`player/lyrics.tsx`).
+- **Studio** : fenêtre d'un titre en quatre rubriques (titre, invités, paroles, crédits) + « Ajouter un invité »
+  (recherche d'artistes ou nom libre) ; label et ℗ (`saveRights`, `music_artist_release_rights_save`) ; règle du
+  type (`kindRule`) et minimum dans « Avant l'envoi » (`minTracksProblem`) ; « Mes sorties » : demandes de featuring
+  (Accepter / Refuser) et « Mes featurings » (Retirer) (`StudioFeaturings`).
+- Vérifié : types 0 erreur, lint 0, `check:music` 36/36, `check:studio` 18/18. Écrans PAS vus au navigateur (pas de
+  `npm run dev` sans demande du propriétaire).

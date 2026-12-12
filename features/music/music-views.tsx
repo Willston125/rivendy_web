@@ -12,11 +12,12 @@ import { appIntentUrl } from "@/features/play/play-link-page";
 import { cn } from "@/lib/utils/cn";
 import { fetchMusicBanners, useMusicPlus } from "./music-ads";
 import {
-  fetchArtistTopTracks, fetchArtistsByIds, fetchArtistsWithMusic, fetchFeatured, fetchFollowedArtists, fetchGenres,
+  fetchAppearances, fetchArtistTopTracks, fetchArtistsByIds, fetchArtistsWithMusic, fetchFeatured, fetchFollowedArtists, fetchGenres,
   fetchHistory, fetchHit, fetchNewReleases, fetchRelease, fetchReleasesByArtist, fetchTracksByIds, searchMusic,
   type MusicArtist, type MusicGenre, type SearchRow,
 } from "./music-api";
 import { CollectionPage, IconTile, MetaLine, useCoverTint } from "./music-collection";
+import { CreditsButton, ReleaseRights } from "./music-credits";
 import { useMusicLibrary } from "./music-library";
 import { HomeTopSkeleton, MusicAdCarousel, SelectionButton, SelectionHero } from "./music-home-hero";
 import {
@@ -672,6 +673,9 @@ export function AlbumView({ release, tracks, highlight }: { release: MusicReleas
           {new Date(`${release.release_date}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}
         </p>
       ) : null}
+      {/* Audit 23, lot M2 (« Crédits 3 ») : label et ℗ sous la date, puis « Crédits ». */}
+      <ReleaseRights release={release} />
+      <CreditsButton release={release} tracks={tracks} />
       {others.length > 0 ? (
         <div className="px-2">
           <Section title={`Plus de ${artistName(release)}`} href={release.artist_id ? `/artist/${release.artist_id}` : undefined} hrefLabel="Voir l’artiste">
@@ -699,11 +703,13 @@ export function ArtistView({ artist }: { artist: MusicArtist }) {
   const market = useMusicMarket();
   const tint = useCoverTint(artist.banner_url || artist.avatar_url);
   const page = useLoad(`artist:${artist.id}:${market ?? ""}`, async () => {
-    const [top, releases] = await Promise.all([
+    const [top, releases, appearances] = await Promise.all([
       fetchArtistTopTracks(artist.id, market).catch(() => [] as MusicTrack[]),
       fetchReleasesByArtist(artist.id, market),
+      // Audit 23, lot M2 : jamais bloquant.
+      fetchAppearances(artist.id, market).catch(() => [] as MusicRelease[]),
     ]);
-    return { top, releases };
+    return { top, releases, appearances };
   });
   const queue = useMemo(() => toQueue(page.data?.top ?? []), [page.data]);
   const source = { label: artist.name, href: `/artist/${artist.id}` };
@@ -746,6 +752,12 @@ export function ArtistView({ artist }: { artist: MusicArtist }) {
               <ReleaseShelf releases={g.releases} label={`${g.label} de ${artist.name}`} />
             </Section>
           ))}
+          {/* Audit 23, lot M2 (« Invités 1 ») : ses featurings acceptés, en rayon. */}
+          {page.data && page.data.appearances.length > 0 ? (
+            <Section title="Apparitions" subtitle={`${page.data.appearances.length} sortie${page.data.appearances.length > 1 ? "s" : ""}`}>
+              <ReleaseShelf releases={page.data.appearances} label={`Apparitions de ${artist.name}`} />
+            </Section>
+          ) : null}
           {artist.bio ? (
             <Section title="À propos">
               <p className="max-w-3xl whitespace-pre-line text-[15px] leading-relaxed text-rvm-soft">{artist.bio}</p>

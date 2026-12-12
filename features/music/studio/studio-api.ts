@@ -3,7 +3,7 @@
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
 import { artistStatusOf, type ArtistStatus } from "@/features/play/clips/clips-logic";
-import { artistErrorMessage, isoDay, studioErrorMessage, type Origin } from "./studio-logic";
+import { artistErrorMessage, guestRpc, isoDay, studioErrorMessage, type Origin, type StudioGuest } from "./studio-logic";
 
 /**
  * Publier depuis le site (lots 1 et 2, 2026-11-11) : EXACTEMENT les appels de
@@ -17,7 +17,7 @@ import { artistErrorMessage, isoDay, studioErrorMessage, type Origin } from "./s
 /** Refus affichable : le message est prêt pour l'écran. */
 export class StudioError extends Error {}
 
-type RpcResult = { success?: boolean; error?: string | null; id?: string; status?: string; applied?: boolean };
+type RpcResult = { success?: boolean; error?: string | null; id?: string; status?: string; applied?: boolean; featuring?: string | null };
 
 async function rpcJson(name: string, params: Record<string, unknown>, messageOf: (code: string | null | undefined) => string): Promise<RpcResult> {
   const { data, error } = await supabase.rpc(name, params);
@@ -111,6 +111,9 @@ export async function fetchOrigins(): Promise<Origin[]> {
 export type StudioTrack = {
   id: string; position: number; title: string; featuring: string | null; explicit: boolean;
   allow_shorts: boolean | null; audio_status: string | null; duration_seconds: number | null;
+  /** Lot M2 : lus par l'éditeur seulement. */
+  lyrics?: string | null; credit_authors?: string | null; credit_composers?: string | null; credit_producers?: string | null;
+  music_track_guests?: Array<{ artist_id: string | null; name: string; status: string; position: number }> | null;
 };
 
 export type StudioRelease = {
@@ -120,12 +123,21 @@ export type StudioRelease = {
   published_at: string | null; created_at: string; music_tracks: StudioTrack[];
   /** Publication automatique (lot B) : son en préparation, ou validée en attente de sa date. */
   publish_when_ready?: boolean | null;
+  /** Lot M2 : label et ligne ℗. */
+  label_name?: string | null;
+  p_line?: string | null;
 };
 
+const TRACK_BASE = "id, position, title, featuring, explicit, allow_shorts, audio_status, duration_seconds";
+const RELEASE_BASE = "id, kind, title, featuring, description, cover_url, genre_id, island_id, release_date, explicit, status, "
+  + "review_status, review_reason, published_at, created_at, label_name, p_line";
+
 /** StudioRelease.columns de l'app. */
-const RELEASE_COLUMNS = "id, kind, title, featuring, description, cover_url, genre_id, island_id, release_date, explicit, status, "
-  + "review_status, review_reason, published_at, created_at, "
-  + "music_tracks(id, position, title, featuring, explicit, allow_shorts, audio_status, duration_seconds)";
+const RELEASE_COLUMNS = `${RELEASE_BASE}, music_tracks(${TRACK_BASE})`;
+
+/** Éditeur (lot M2) : titres avec paroles, crédits et invités (StudioRelease.editorColumnsAuto de l'app). */
+const EDITOR_COLUMNS = `publish_when_ready, ${RELEASE_BASE}, music_tracks(${TRACK_BASE}, lyrics, credit_authors, `
+  + "credit_composers, credit_producers, music_track_guests(artist_id, name, status, position))";
 
 /** Lot B : avec publish_when_ready ; sans, tant que le SQL n'est pas appliqué. */
 const RELEASE_COLUMNS_AUTO = `publish_when_ready, ${RELEASE_COLUMNS}`;
@@ -149,6 +161,9 @@ export async function fetchStudioReleases(artistId: string): Promise<StudioRelea
 
 export async function fetchStudioRelease(id: string): Promise<StudioRelease | null> {
   const one = (columns: string) => supabase.from("music_releases").select(columns).eq("id", id).maybeSingle();
+  // Lot M2 d'abord ; sinon l'éditeur d'avant.
+  const editor = await one(EDITOR_COLUMNS);
+  if (!editor.error) return editor.data ? sorted(editor.data as unknown as StudioRelease) : null;
   let { data, error } = await one(RELEASE_COLUMNS_AUTO);
   if (missingAuto(error)) ({ data, error } = await one(RELEASE_COLUMNS));
   if (error) throw new Error(error.message);
@@ -221,6 +236,55 @@ export async function saveTrack(p: {
     p_allow_shorts: p.allowShorts,
   }, studioErrorMessage);
   return String(res.id);
+}
+
+/** Lot M2 : invités, paroles et crédits d'un titre ; rend la ligne « feat. » recalculée. */
+export async function saveTrackTexts(p: {
+  trackId: string; guests: StudioGuest[]; lyrics: string; authors: string; composers: string; producers: string;
+}): Promise<string | null> {
+  const res = await rpcJson("music_artist_track_details_save", {
+    p_id: p.trackId,
+    p_guests: p.guests.map(guestRpc),
+    p_lyrics: p.lyrics,
+    p_credit_authors: p.authors.trim(),
+    p_credit_composers: p.composers.trim(),
+    p_credit_producers: p.producers.trim(),
+  }, studioErrorMessage);
+  return res.featuring ?? null;
+}
+
+/** Lot M2 : label et ligne ℗ d'une sortie (vides = effacés). */
+export async function saveRights(releaseId: string, label: string, pLine: string): Promise<void> {
+  await rpcJson("music_artist_release_rights_save", { p_id: releaseId, p_label: label.trim(), p_p_line: pLine.trim() }, studioErrorMessage);
+}
+
+/** Demande de featuring reçue, ou featuring accepté (music_artist_featurings). */
+export type StudioFeaturing = {
+  track_id: string; track_title: string; status: string; release_id: string; release_title: string;
+  release_kind: string; cover_url: string | null; artist_name: string;
+};
+
+export async function fetchFeaturings(): Promise<StudioFeaturing[]> {
+  const { data, error } = await supabase.rpc("music_artist_featurings");
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as StudioFeaturing[]).filter((f) => !!f.track_id && !!f.release_id);
+}
+
+/** Accepter, refuser, ou retirer plus tard son nom d'un titre. */
+export async function answerFeaturing(trackId: string, accept: boolean): Promise<void> {
+  await rpcJson("music_artist_featuring_answer", { p_track_id: trackId, p_accept: accept }, studioErrorMessage);
+}
+
+/** Artistes validés de Rivendy Musique dont le nom contient `query` (2 lettres au moins, jamais soi-même). */
+export async function searchArtists(query: string, excludeId: string | null): Promise<Array<{ id: string; name: string; subtitle: string; avatarUrl: string | null }>> {
+  const q = query.replace(/[%_,()]/g, " ").trim();
+  if (q.length < 2) return [];
+  const { data, error } = await supabase.from("play_artists").select("id, name, genre, avatar_url")
+    .eq("status", "approved").eq("music_enabled", true).ilike("name", `%${q}%`).order("name").limit(12);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Array<{ id: string; name: string; genre: string | null; avatar_url: string | null }>)
+    .filter((a) => a.id !== excludeId)
+    .map((a) => ({ id: a.id, name: a.name, subtitle: a.genre || "Artiste", avatarUrl: a.avatar_url }));
 }
 
 export async function reorderTracks(releaseId: string, ids: string[]): Promise<boolean> {

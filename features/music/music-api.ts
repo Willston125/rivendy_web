@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase/client";
 import {
-  ARTIST_COLUMNS, RELEASE_COLUMNS, TRACK_COLUMNS, availableIn,
-  type MusicRelease, type MusicTrack,
+  ARTIST_COLUMNS, RELEASE_COLUMNS, TRACK_COLUMNS, TRACK_RELEASE_PAGE_COLUMNS, availableIn, lyricsText,
+  type MusicGuest, type MusicRelease, type MusicTrack,
 } from "./music-logic";
 
 /**
@@ -100,13 +100,47 @@ export async function fetchReleasesByArtist(artistId: string, market: string | n
 }
 
 export async function fetchRelease(id: string): Promise<{ release: MusicRelease | null; tracks: MusicTrack[] }> {
+  const tracksOf = (columns: string) => supabase.from("music_tracks").select(columns).eq("release_id", id).order("position");
   const [r1, r2] = await Promise.all([
     supabase.from("music_releases").select(`${RELEASE_WITH_TERRITORY}, status`).eq("id", id).eq("status", "published").maybeSingle(),
-    supabase.from("music_tracks").select(TRACK_COLUMNS).eq("release_id", id).order("position"),
+    // Audit 23, lot M2 : crédits et invités ; sans eux si la base ne les connaît pas.
+    tracksOf(TRACK_RELEASE_PAGE_COLUMNS).then((res) => (res.error ? tracksOf(TRACK_COLUMNS) : res)),
   ]);
   const release = must(r1);
   const tracks = must(r2);
   return { release: (release as unknown as MusicRelease) ?? null, tracks: (tracks ?? []) as unknown as MusicTrack[] };
+}
+
+// ── Lot M2 de l'audit 23 : paroles, invités, apparitions ───────────────────
+
+/** Paroles gardées le temps de la visite (jusqu'à 10 000 caractères : jamais dans les listes). */
+const lyricsCache = new Map<string, string | null>();
+
+export async function fetchLyrics(trackId: string): Promise<string | null> {
+  if (lyricsCache.has(trackId)) return lyricsCache.get(trackId) ?? null;
+  const data = must(await supabase.from("music_tracks").select("lyrics").eq("id", trackId).maybeSingle());
+  const text = lyricsText((data as { lyrics?: string | null } | null)?.lyrics);
+  lyricsCache.set(trackId, text);
+  return text;
+}
+
+/** Profils invités qui ont ACCEPTÉ, dans l'ordre (menu « … » d'un titre). */
+export async function fetchLinkedGuests(trackId: string): Promise<MusicGuest[]> {
+  const data = must(await supabase.from("music_track_guests").select("artist_id, name, status, position")
+    .eq("track_id", trackId).eq("status", "accepted").order("position"));
+  return (data ?? []) as MusicGuest[];
+}
+
+/** « Apparitions » : sorties en ligne d'autres artistes où il est invité et a accepté. */
+export async function fetchAppearances(artistId: string, market: string | null): Promise<MusicRelease[]> {
+  const links = must(await supabase.from("music_track_guests").select("music_tracks(release_id)")
+    .eq("artist_id", artistId).eq("status", "accepted").limit(200));
+  const ids = [...new Set(((links ?? []) as unknown as Array<{ music_tracks: { release_id?: string } | null }>)
+    .map((l) => l.music_tracks?.release_id).filter((x): x is string => !!x))];
+  if (ids.length === 0) return [];
+  const data = must(await supabase.from("music_releases").select(RELEASE_WITH_TERRITORY)
+    .in("id", ids).eq("status", "published").order("published_at", { ascending: false }));
+  return ((data ?? []) as unknown as MusicRelease[]).filter((r) => availableIn(r, market));
 }
 
 /** Titres (avec leur sortie) dans l'ordre demandé, en gardant seulement les publiés. */

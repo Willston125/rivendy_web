@@ -415,3 +415,45 @@ test("page artiste (audit 23, lot M1) : un rayon par type, albums, EP puis singl
   assert.deepEqual(discography([r("x", "inconnu")]).map((g) => g.kind), ["single"]);
   assert.deepEqual(discography([]), []);
 });
+
+// ── Audit 23, lot M2 (2026-12-12) : invités, crédits, label et ℗, paroles ──
+import {
+  featParts, guestsOf, linkedGuests, trackCredits, releaseHasCredits, pLineText, rightsLines, lyricsText,
+  RELEASE_COLUMNS, TRACK_COLUMNS, TRACK_RELEASE_PAGE_COLUMNS,
+} from "./music-logic.ts";
+
+test("M2 : ligne « feat. » — un profil qui a accepté devient un lien, le reste du texte", () => {
+  const t = {
+    featuring: "Zaïna, Said Bacar, Nawal M.",
+    music_track_guests: [
+      { artist_id: "p", name: "Nawal M.", status: "pending", position: 3 },
+      { artist_id: "z", name: "Zaïna", status: "accepted", position: 1 },
+      { artist_id: null, name: "Said Bacar", status: "free", position: 2 },
+      { artist_id: "x", name: "Refus", status: "refused", position: 0 },
+    ],
+  };
+  assert.deepEqual(featParts(t), [
+    { name: "Zaïna", artistId: "z" }, { name: "Said Bacar", artistId: null }, { name: "Nawal M.", artistId: null },
+  ]);
+  // Sans invités : l'ancien texte du titre, sinon celui de la sortie (comme trackSubtitle).
+  assert.deepEqual(featParts({ featuring: "Kassim" }), [{ name: "Kassim", artistId: null }]);
+  assert.deepEqual(featParts({ featuring: null }, { featuring: "Mze" }), [{ name: "Mze", artistId: null }]);
+  assert.deepEqual(featParts({ featuring: null }), []);
+  assert.deepEqual(guestsOf(t).map((g) => g.name), ["Zaïna", "Said Bacar", "Nawal M."]);
+  assert.deepEqual(linkedGuests([...t.music_track_guests, t.music_track_guests[1]]), [{ artistId: "z", name: "Zaïna" }]);
+});
+
+test("M2 : crédits, label et ℗, paroles ; colonnes", () => {
+  assert.deepEqual(trackCredits({ credit_authors: " Ali Mze ", credit_composers: "", credit_producers: "Studio Ylang" }),
+    [{ role: "Auteur", names: "Ali Mze" }, { role: "Producteur", names: "Studio Ylang" }]);
+  assert.equal(releaseHasCredits([{ credit_authors: null }, { credit_producers: "X" }]), true);
+  assert.equal(releaseHasCredits([{ credit_authors: "  " }]), false);
+  assert.deepEqual(rightsLines({ label_name: "Mwezi Records", p_line: "2026 Mwezi Records" }), ["Label : Mwezi Records", "℗ 2026 Mwezi Records"]);
+  assert.equal(pLineText("℗ 2025 X"), "℗ 2025 X");
+  assert.deepEqual(rightsLines({}), []);
+  assert.equal(lyricsText("  Sur la mer\r\nla pirogue  "), "Sur la mer\nla pirogue");
+  assert.equal(lyricsText("   "), null);
+  assert.ok(RELEASE_COLUMNS.includes("label_name, p_line"));
+  assert.ok(!TRACK_COLUMNS.includes("lyrics"), "jamais les paroles dans les listes");
+  assert.ok(TRACK_RELEASE_PAGE_COLUMNS.includes("music_track_guests("));
+});

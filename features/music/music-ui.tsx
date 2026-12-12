@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
+  Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
@@ -15,10 +15,10 @@ import {
 import { useAuth } from "@/features/auth/auth-provider";
 import { useDialogs } from "@/features/ui/dialogs";
 import { cn } from "@/lib/utils/cn";
-import { fetchRelease, isFollowing, isReleaseSaved, setFollowing, setReleaseSaved, type MusicArtist } from "./music-api";
+import { fetchLinkedGuests, fetchRelease, isFollowing, isReleaseSaved, setFollowing, setReleaseSaved, type MusicArtist } from "./music-api";
 import { MUSIC_LIBRARY_EVENT, emitLibraryChange, useMusicLibrary, type LibraryEventDetail } from "./music-library";
 import {
-  HOME_GRID, addedAtLabel, artistName, formatDuration, isPlayable, releaseKindLabel, thumbUrl, trackSubtitle,
+  HOME_GRID, addedAtLabel, artistName, featParts, formatDuration, isPlayable, linkedGuests, releaseKindLabel, thumbUrl,
   type MusicRelease, type MusicTrack,
 } from "./music-logic";
 import { useMusicPlayer, type PlaySource, type QueueItem } from "./player/music-player-provider";
@@ -741,7 +741,7 @@ export function TrackList({
                   {t.title}{t.explicit ? <ExplicitTag /> : null}
                 </button>
                 <span className="block truncate text-[13px] text-rvm-soft">
-                  {r.artist_id ? <Link href={`/artist/${r.artist_id}`} className="hover:text-rvm-text hover:underline">{trackSubtitle(t, r)}</Link> : trackSubtitle(t, r)}
+                  <TrackSubtitleLinks t={t} r={r} />
                 </span>
               </div>
               {showAlbum ? (
@@ -764,6 +764,28 @@ export function TrackList({
         })}
       </ol>
     </div>
+  );
+}
+
+/**
+ * Audit 23, lot M2 : « Mwezi Band · feat. Zaïna » — l'artiste et chaque
+ * invité qui a ACCEPTÉ ouvrent leur page ; un nom libre ou une demande en
+ * attente reste du texte.
+ */
+function TrackSubtitleLinks({ t, r }: { t: MusicTrack; r: MusicRelease }) {
+  const parts = featParts(t, r);
+  const link = "hover:text-rvm-text hover:underline";
+  return (
+    <>
+      {r.artist_id ? <Link href={`/artist/${r.artist_id}`} className={link}>{artistName(r)}</Link> : artistName(r)}
+      {parts.length > 0 ? " · feat. " : null}
+      {parts.map((p, i) => (
+        <Fragment key={`${p.name}-${i}`}>
+          {i > 0 ? ", " : null}
+          {p.artistId ? <Link href={`/artist/${p.artistId}`} className={cn(link, "font-semibold text-rvm-ink-accent")}>{p.name}</Link> : p.name}
+        </Fragment>
+      ))}
+    </>
   );
 }
 
@@ -914,6 +936,14 @@ function TrackMenu({ item, anchor, extra = [], hideRelease, onClose, onOpenPage 
   const { track: t, release: r } = item;
   const playable = isPlayable(t);
   const liked = library.isLiked(t.id);
+  // Audit 23, lot M2 : les invités qui ont accepté ont leur « Aller à l'artiste ».
+  const [guests, setGuests] = useState<Array<{ artistId: string; name: string }>>([]);
+  useEffect(() => {
+    if (!t.featuring) return;
+    let alive = true;
+    fetchLinkedGuests(t.id).then((g) => { if (alive) setGuests(linkedGuests(g)); }, () => { /* menu d'avant */ });
+    return () => { alive = false; };
+  }, [t.id, t.featuring]);
 
   const go = (href: string) => { onOpenPage?.(); router.push(href); };
   const entries: MenuEntry[] = [
@@ -924,7 +954,11 @@ function TrackMenu({ item, anchor, extra = [], hideRelease, onClose, onOpenPage 
     { label: "Ajouter à une playlist", icon: ListPlus, onSelect: () => library.pickPlaylist(item) },
     { label: liked ? "Retirer de vos favoris" : "Ajouter à vos favoris", icon: Heart, onSelect: () => void library.toggleLike(t) },
     ...(!hideRelease ? [{ label: "Aller à l’album", icon: Disc3, onSelect: () => go(`/music/album/${r.id}?t=${t.id}`) }] : []),
-    ...(r.artist_id ? [{ label: "Aller à l’artiste", icon: UserRound, onSelect: () => go(`/artist/${r.artist_id}`) }] : []),
+    ...(r.artist_id ? [{
+      label: guests.length ? `Aller à l’artiste · ${artistName(r)}` : "Aller à l’artiste", icon: UserRound,
+      onSelect: () => go(`/artist/${r.artist_id}`),
+    }] : []),
+    ...guests.map((g) => ({ label: `Aller à l’artiste · ${g.name}`, icon: UserRound, onSelect: () => go(`/artist/${g.artistId}`) })),
     { label: "Partager", icon: Share2, onSelect: () => void library.share("track", t.id, `${t.title} — ${artistName(r)}`) },
     ...extra,
   ];
@@ -942,7 +976,7 @@ function TrackMenu({ item, anchor, extra = [], hideRelease, onClose, onOpenPage 
     const below = a.bottom + 6;
     const top = below + h > window.innerHeight - 96 ? Math.max(8, a.top - h - 6) : below;
     setPos({ left, top });
-  }, [anchor]);
+  }, [anchor, guests.length]);
 
   // Le parent se redessine pendant la lecture : la fermeture passe par une
   // référence, pour ne pas reprendre le focus à chaque fois.
