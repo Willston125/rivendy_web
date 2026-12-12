@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { createAnonServerClient } from "@/lib/supabase/server";
-import { ARTIST_COLUMNS, RELEASE_COLUMNS, TRACK_COLUMNS, type MusicRelease, type MusicTrack } from "../music-logic";
+import { ARTIST_COLUMNS, RELEASE_COLUMNS, TRACK_COLUMNS, TRACK_RELEASE_PAGE_COLUMNS, type MusicRelease, type MusicTrack } from "../music-logic";
 import type { MusicArtist } from "../music-api";
 
 /**
@@ -14,10 +14,13 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export const getRelease = cache(async (id: string): Promise<{ release: MusicRelease; tracks: MusicTrack[] } | null> => {
   if (!UUID_RE.test(id)) return null;
   const db = createAnonServerClient();
+  const tracksOf = (columns: string) => db.from("music_tracks").select(columns).eq("release_id", id).order("position");
   const [{ data: release }, { data: tracks }] = await Promise.all([
     db.from("music_releases").select(`${RELEASE_COLUMNS}, music_release_countries(country_id)`)
       .eq("id", id).eq("status", "published").maybeSingle(),
-    db.from("music_tracks").select(TRACK_COLUMNS).eq("release_id", id).order("position"),
+    // Audit 23, lot M2 : crédits et invités (bouton « Crédits », liens des invités) ;
+    // sans eux si la base ne les connaît pas. Même lecture que fetchRelease (music-api.ts).
+    tracksOf(TRACK_RELEASE_PAGE_COLUMNS).then((res) => (res.error ? tracksOf(TRACK_COLUMNS) : res)),
   ]);
   if (!release) return null;
   return { release: release as unknown as MusicRelease, tracks: (tracks ?? []) as unknown as MusicTrack[] };
