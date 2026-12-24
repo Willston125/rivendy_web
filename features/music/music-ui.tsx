@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
+  Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
@@ -21,6 +21,9 @@ import {
   HOME_GRID, addedAtLabel, artistName, featParts, formatDuration, isPlayable, linkedGuests, releaseKindLabel, thumbUrl,
   type MusicRelease, type MusicTrack,
 } from "./music-logic";
+import { keepData, keptData } from "./music-return";
+import { beatHeart } from "./motion/like-burst";
+import { reducedMotion } from "./motion/motion";
 import { useMusicPlayer, type PlaySource, type QueueItem } from "./player/music-player-provider";
 
 /**
@@ -37,22 +40,29 @@ export { playlistMessage } from "./music-library";
 /**
  * Charge une donnée pour une clé (null = rien à charger) : `loading`, `error`
  * (panne réseau ou serveur, jamais confondue avec « vide ») et `reload`.
+ * `keep` : au retour arrière, la page se remontre tout de suite avec ce qu'elle
+ * avait, puis se met à jour (jamais pour une donnée du compte).
  */
-export function useLoad<T>(key: string | null, load: () => Promise<T>) {
+export function useLoad<T>(key: string | null, load: () => Promise<T>, { keep = false }: { keep?: boolean } = {}) {
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; });
   const [nonce, setNonce] = useState(0);
-  const [state, setState] = useState<{ key: string | null; nonce: number; data: T | null; error: boolean }>(
-    { key: null, nonce: -1, data: null, error: false },
-  );
+  const [state, setState] = useState<{ key: string | null; nonce: number; data: T | null; error: boolean }>(() => {
+    const data = keep && key !== null ? keptData<T>(key) : undefined;
+    return data === undefined ? { key: null, nonce: -1, data: null, error: false } : { key, nonce: 0, data, error: false };
+  });
   useEffect(() => {
     if (key === null) return;
     let alive = true;
     loadRef.current()
-      .then((data) => { if (alive) setState({ key, nonce, data, error: false }); })
-      .catch(() => { if (alive) setState({ key, nonce, data: null, error: true }); });
+      .then((data) => {
+        if (keep) keepData(key, data);
+        if (alive) setState({ key, nonce, data, error: false });
+      })
+      // Mise à jour manquée après un retour : la page garde ce qu'elle montre.
+      .catch(() => { if (alive) setState((s) => (s.key === key && s.nonce === nonce ? s : { key, nonce, data: null, error: true })); });
     return () => { alive = false; };
-  }, [key, nonce]);
+  }, [key, keep, nonce]);
   const fresh = state.key === key && state.nonce === nonce;
   return {
     data: fresh ? state.data : null,
@@ -88,22 +98,19 @@ export function useSearchDraft(urlQ: string, commit: (v: string) => void, delay 
   return [q, setQ] as const;
 }
 
-/** Lectures du navigateur : réduire les animations ? */
-function reducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-}
-
 // ── Pochettes, étiquettes ──────────────────────────────────────────────────
 
-export function Cover({ url, size, alt, className, rounded = "rounded-xl", priority = false }: {
+export function Cover({ url, size, alt, className, rounded = "rounded-xl", priority = false, release }: {
   url: string | null | undefined; size: 160 | 320 | 480 | 720; alt: string; className?: string; rounded?: string; priority?: boolean;
+  /** Carte d'une sortie : sa pochette voyage jusqu'à la page de cette sortie (id), et en revient. */
+  release?: string;
 }) {
   const src = thumbUrl(url, size);
-  return <CoverImage key={src ?? "none"} src={src} size={size} alt={alt} className={className} rounded={rounded} priority={priority} />;
+  return <CoverImage key={src ?? "none"} src={src} size={size} alt={alt} className={className} rounded={rounded} priority={priority} release={release} />;
 }
 
-function CoverImage({ src, size, alt, className, rounded, priority }: {
-  src: string | null; size: number; alt: string; className?: string; rounded: string; priority: boolean;
+function CoverImage({ src, size, alt, className, rounded, priority, release }: {
+  src: string | null; size: number; alt: string; className?: string; rounded: string; priority: boolean; release?: string;
 }) {
   const [failed, setFailed] = useState(false);
   if (!src || !src.startsWith("https://") || failed) {
@@ -116,7 +123,7 @@ function CoverImage({ src, size, alt, className, rounded, priority }: {
   }
   return (
     <Image src={src} alt={alt} width={size} height={size} unoptimized priority={priority}
-      onError={() => setFailed(true)}
+      data-rvm-cover={release} onError={() => setFailed(true)}
       className={cn("aspect-square bg-rvm-raised object-cover", rounded, className)} />
   );
 }
@@ -321,7 +328,8 @@ export function PlayAllButton({ items, label = "Écouter", className, source, va
   const curId = player.current?.track.id;
   // « Cette liste joue » : la même sélection (une autre qui contient le titre ne compte pas).
   const isThis = !!curId && (source?.href ? player.source?.href === source.href : items.some((x) => x.track.id === curId));
-  const onClick = () => (isThis ? player.toggle() : player.playQueue(items, 0, { source }));
+  const onClick = (e: MouseEvent<HTMLElement>) =>
+    (isThis ? player.toggle() : player.playQueue(items, 0, { source, from: e.currentTarget }));
   if (variant === "round") {
     return (
       <button type="button" disabled={playable.length === 0} onClick={onClick}
@@ -346,7 +354,7 @@ export function ShuffleButton({ items, source }: { items: QueueItem[]; source?: 
   const player = useMusicPlayer();
   const playable = items.some((x) => isPlayable(x.track));
   return (
-    <button type="button" disabled={!playable} onClick={() => player.playQueue(items, 0, { source, shuffle: true })}
+    <button type="button" disabled={!playable} onClick={(e) => player.playQueue(items, 0, { source, shuffle: true, from: e.currentTarget })}
       aria-label="Lecture aléatoire" title="Lecture aléatoire" className={cn(iconButton, "h-12 w-12 text-rvm-soft")}>
       <Shuffle className="h-6 w-6" aria-hidden />
     </button>
@@ -358,12 +366,13 @@ function useReleasePlay(release: MusicRelease) {
   const player = useMusicPlayer();
   const [busy, setBusy] = useState(false);
   const isThis = player.current?.release.id === release.id;
-  async function play() {
+  async function play(e: MouseEvent<HTMLElement>) {
     if (isThis) { player.toggle(); return; }
+    const from = e.currentTarget;
     setBusy(true);
     try {
       const { release: r, tracks } = await fetchRelease(release.id);
-      player.playQueue(toQueue(tracks, r ?? release), 0, { source: { label: release.title, href: `/music/album/${release.id}` } });
+      player.playQueue(toQueue(tracks, r ?? release), 0, { source: { label: release.title, href: `/music/album/${release.id}` }, from });
     } catch {
       // Panne réseau : le lecteur dit « aucun titre disponible ».
       player.playQueue([], 0);
@@ -452,12 +461,17 @@ export function PlayReleaseButton({ release, className }: { release: MusicReleas
 }
 
 export function LikeButton({ track, className, size = "h-5 w-5" }: { track: { id: string; title: string }; className?: string; size?: string }) {
+  const { user } = useAuth();
   const library = useMusicLibrary();
   const { ensureLikes } = library;
   useEffect(() => { ensureLikes([track.id]); }, [ensureLikes, track.id]);
   const liked = library.isLiked(track.id);
+  function onClick(e: MouseEvent<HTMLElement>) {
+    void library.toggleLike(track);
+    if (user) beatHeart(e.currentTarget, !liked); // sans compte : seulement l'invitation
+  }
   return (
-    <button type="button" onClick={() => void library.toggleLike(track)} aria-pressed={liked}
+    <button type="button" onClick={onClick} aria-pressed={liked}
       aria-label={liked ? `Retirer « ${track.title} » de vos favoris` : `Ajouter « ${track.title} » à vos favoris`}
       className={cn(iconButton, liked && "text-rvm-ink-accent hover:text-rvm-ink-accent", className)}>
       <Heart className={cn(size, liked && "fill-current")} aria-hidden />
@@ -474,7 +488,7 @@ export function ReleaseCard({ release, priority = false }: { release: MusicRelea
     <div className="group relative min-w-0">
       <Link href={`/music/album/${release.id}`} className="block rounded-xl">
         <div className={cn("relative overflow-hidden rounded-xl shadow-lg shadow-rvm-deep/30 ring-1 ring-rvm-text/5", isThis && "ring-2 ring-rvm-ink-accent")}>
-          <Cover url={release.cover_url} size={320} alt="" rounded="rounded-xl" priority={priority}
+          <Cover url={release.cover_url} size={320} alt="" rounded="rounded-xl" priority={priority} release={release.id}
             className="w-full transition duration-300 motion-safe:group-hover:scale-[1.03]" />
           {release.is_premium ? <PremiumTag className="absolute left-2 top-2" /> : null}
         </div>
@@ -505,7 +519,7 @@ export function ReleaseWideCard({ release, priority = false }: { release: MusicR
           isThis && "ring-2 ring-rvm-ink-accent ring-offset-2 ring-offset-rvm-ground")}>
           <Cover url={release.cover_url} size={160} alt="" rounded="rounded-none"
             className="absolute inset-0 h-full w-full scale-125 blur-xl brightness-75 saturate-150" />
-          <Cover url={release.cover_url} size={320} alt="" rounded="rounded-lg" priority={priority}
+          <Cover url={release.cover_url} size={320} alt="" rounded="rounded-lg" priority={priority} release={release.id}
             className="absolute left-1/2 top-[8%] h-[84%] w-auto -translate-x-1/2 shadow-xl shadow-black/40" />
           {release.is_premium ? <PremiumTag className="absolute left-2 top-2" /> : null}
         </div>
@@ -533,7 +547,8 @@ export function ReleaseTile({ release }: { release: MusicRelease }) {
     <div className={cn("group relative flex items-center gap-4 rounded-2xl border bg-rvm-surface p-3 transition-colors hover:bg-rvm-raised",
       isThis ? "border-rvm-ink-accent/70" : "border-rvm-line")}>
       <Link href={`/music/album/${release.id}`} className="relative shrink-0" tabIndex={-1} aria-hidden>
-        <Cover url={release.cover_url} size={320} alt="" className="h-24 w-24 shadow-lg shadow-rvm-deep/40 sm:h-28 sm:w-28" rounded="rounded-xl" />
+        <Cover url={release.cover_url} size={320} alt="" className="h-24 w-24 shadow-lg shadow-rvm-deep/40 sm:h-28 sm:w-28" rounded="rounded-xl"
+          release={release.id} />
         {release.is_premium ? <PremiumTag className="absolute left-1.5 top-1.5" /> : null}
       </Link>
       <div className="min-w-0 flex-1">
@@ -712,7 +727,10 @@ export function TrackList({
           const isCurrent = player.current?.track.id === t.id;
           const locked = !!r.is_premium && !t.is_free;
           const rank = ranks?.get(t.id);
-          const play = () => { if (!playable) return; if (isCurrent) player.toggle(); else player.playQueue(items, i, { source }); };
+          const play = (e: MouseEvent<HTMLElement>) => {
+            if (!playable) return;
+            if (isCurrent) player.toggle(); else player.playQueue(items, i, { source, from: e.currentTarget });
+          };
           return (
             <li key={`${t.id}-${i}`} id={`t-${t.id}`} onDoubleClick={play}
               className={cn("group flex scroll-mt-32 items-center gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-rvm-text/[0.07]",
@@ -722,8 +740,8 @@ export function TrackList({
                 {isCurrent ? <Equalizer paused={!player.playing} className="group-hover:invisible group-focus-within:invisible" />
                   : rank ? (
                     <span className="flex flex-col items-center leading-none group-hover:invisible group-focus-within:invisible">
-                      <span className={cn("text-sm font-black tabular-nums", rank.rank <= 3 ? "text-rvm-ink-accent" : "text-rvm-text")}>{rank.rank}</span>
-                      {rank.move ? <span className="mt-0.5 text-[10px] text-rvm-muted">{rank.move}</span> : null}
+                      <span data-rvm-rank className={cn("text-sm font-black tabular-nums", rank.rank <= 3 ? "text-rvm-ink-accent" : "text-rvm-text")}>{rank.rank}</span>
+                      {rank.move ? <span data-rvm-move className="mt-0.5 text-[10px] text-rvm-muted">{rank.move}</span> : null}
                     </span>
                   ) : (
                     <span className="text-[15px] tabular-nums text-rvm-soft group-hover:invisible group-focus-within:invisible">{numbered ? t.position : i + 1}</span>

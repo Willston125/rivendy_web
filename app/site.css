@@ -371,8 +371,8 @@ body {
      épaisse, pastille citron toujours visible, cernée de vert profond pour
      rester lisible sur le fond clair. */
   .rvm-range-lg { height: 22px; }
-  .rvm-range-lg::-webkit-slider-runnable-track { height: 6px; }
-  .rvm-range-lg::-moz-range-track { height: 6px; }
+  .rvm-range-lg::-webkit-slider-runnable-track { height: 6px; transition: height var(--rvm-grip); }
+  .rvm-range-lg::-moz-range-track { height: 6px; transition: height var(--rvm-grip); }
   .rvm-range-lg::-webkit-slider-thumb {
     margin-top: -6px;
     width: 18px;
@@ -380,6 +380,7 @@ body {
     opacity: 1;
     background: var(--rvm-accent);
     box-shadow: 0 0 0 2px var(--rvm-text), 0 2px 8px rgb(6 63 59 / 0.3);
+    transition: scale var(--rvm-grip), margin-top var(--rvm-grip);
   }
   .rvm-range-lg::-moz-range-thumb {
     width: 18px;
@@ -387,6 +388,58 @@ body {
     opacity: 1;
     background: var(--rvm-accent);
     box-shadow: 0 0 0 2px var(--rvm-text), 0 2px 8px rgb(6 63 59 / 0.3);
+    transition: scale var(--rvm-grip);
+  }
+  /* Réaction « Avancer » (validée le 2026-12-23) : tenue par le doigt, la piste
+     et la pastille grossissent (ressort 480/26, comme l'app), et la minute visée
+     s'affiche au-dessus. --part : où en est la pastille, de 0 à 1. */
+  .rvm-range-lg, .rvm-minute {
+    --rvm-grip: 400ms linear(0, 0.218, 0.58, 0.874, 1.036, 1.089, 1.079, 1.048, 1.018, 1, 0.992, 0.994, 1);
+  }
+  .rvm-range-lg[data-held]::-webkit-slider-runnable-track { height: 9px; }
+  .rvm-range-lg[data-held]::-moz-range-track { height: 9px; }
+  .rvm-range-lg[data-held]::-webkit-slider-thumb { margin-top: -4.5px; scale: 1.3; }
+  .rvm-range-lg[data-held]::-moz-range-thumb { scale: 1.3; }
+  .rvm-minute {
+    --thumb: calc(9px + (100% - 18px) * var(--part));
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(50% + 18px);
+    height: 40px;
+    opacity: 0;
+    scale: 0.6;
+    transform-origin: var(--thumb) 100%;
+    transition: opacity 120ms linear, scale var(--rvm-grip);
+    pointer-events: none;
+  }
+  .rvm-range-lg[data-held] + .rvm-minute { opacity: 1; scale: 1; }
+  .rvm-minute > b {
+    position: absolute;
+    left: clamp(-6px, calc(var(--thumb) - 32px), calc(100% - 58px));
+    width: 64px;
+    border-radius: 999px;
+    background: var(--rvm-accent);
+    color: var(--rvm-on-accent);
+    box-shadow: 0 6px 16px rgb(6 63 59 / 0.28);
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 34px;
+    text-align: center;
+  }
+  .rvm-minute::after {
+    content: "";
+    position: absolute;
+    left: calc(var(--thumb) - 7px);
+    bottom: 0;
+    width: 14px;
+    height: 8px;
+    background: var(--rvm-accent);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rvm-range-lg, .rvm-minute { --rvm-grip: 0s; }
+    .rvm-minute { transition: none; }
   }
 
   /* Lecteur agrandi « radio-cassette » (2026-10-29) : bobines, vumètres,
@@ -421,7 +474,7 @@ body {
   }
   .rvm-speaker-glow { opacity: 0.35; }
   .rvm-wait { opacity: 0; }
-  .rvm-deck[data-state="playing"] .rvm-reel,
+  .rvm-reels[data-turning] .rvm-reel,
   .rvm-deck[data-state="playing"] .rvm-vu-bar { animation-play-state: running; }
   .rvm-deck[data-state="playing"] .rvm-speaker-glow { animation: rvm-glow 1.4s ease-in-out infinite alternate; }
   .rvm-deck[data-state="loading"] .rvm-wait { opacity: 1; animation: rvm-wait 1s ease-in-out infinite; }
@@ -480,6 +533,95 @@ body {
   .rvm-collection-actions {
     background: linear-gradient(180deg, var(--rvm-raised) 0%, var(--rvm-ground) 100%);
   }
+
+  /* Réactions animées (validées le 2026-12-23), features/music/motion : ce qui
+     n'existe que le temps d'un mouvement. */
+  /* Ouvrir une sortie : la page quittée s'efface, la pochette passe au-dessus. */
+  .rvm-leaving {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 25;
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--rvm-ground);
+  }
+  .rvm-leaving > div { position: absolute; left: 0; right: 0; }
+  .rvm-flying {
+    position: absolute;
+    z-index: 30;
+    max-width: none;
+    object-fit: cover;
+    pointer-events: none;
+  }
+  [data-rvm-above] { position: relative; z-index: 30; }
+  /* Première écoute (téléphone) : le mini-lecteur sort de derrière la barre du bas. */
+  [data-rvm-rising] + nav { position: relative; }
+  /* J'aime : l'anneau et les notes partent du cœur, devant le message « Ajouté à vos favoris ». */
+  .rvm-burst { position: fixed; z-index: 111; width: 0; height: 0; pointer-events: none; }
+  .rvm-burst > * { position: absolute; translate: -50% -50%; }
+  .rvm-burst > i {
+    width: 92px;
+    height: 92px;
+    border: 4px solid;
+    border-radius: 50%;
+  }
+  /* Lecture et pause : l'anneau tourne autour du bouton tant que le son se prépare.
+     Sans animation, un cercle entier : un quart immobile dirait « un quart est fait ». */
+  @keyframes rvm-turn { to { transform: rotate(1turn); } }
+  @keyframes rvm-appear { from { opacity: 0; } }
+  .rvm-wait-ring {
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    width: calc(100% + 6px);
+    height: calc(100% + 6px);
+    pointer-events: none;
+    fill: none;
+    stroke: var(--rvm-text);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-dasharray: 26 74;
+    animation: rvm-turn 900ms linear infinite, rvm-appear 200ms;
+    transition: opacity 200ms;
+  }
+  .rvm-wait-ring[data-leaving] { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .rvm-wait-ring { animation: none; transition: none; stroke-dasharray: none; opacity: 0.5; }
+  }
+  /* Ouvrir le lecteur : l'ombre dit que la cassette est encore au-dessus de la
+     platine ; quand elle y entre, la lumière glisse sur la vitre. */
+  .rvm-cassette-lift {
+    position: absolute;
+    inset: 3%;
+    border-radius: 6cqw;
+    box-shadow: 0 7cqw 12cqw rgb(6 40 36 / 0.55);
+    opacity: 0;
+  }
+  .rvm-deck-glass { overflow: hidden; }
+  .rvm-glint {
+    position: absolute;
+    inset: -20% auto -20% 0;
+    width: 34%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.34), transparent);
+  }
+  /* Le Hit du lundi : les lignes se croisent sans se lire l'une à travers l'autre.
+     Sous chaque ligne, dans l'ordre : le fond de la page, la carte de celle qui
+     monte, puis la couleur de la ligne (celle du titre en cours). */
+  [data-rvm-arriving] { isolation: isolate; overflow: hidden; overflow: clip; overflow-clip-margin: 8px; }
+  [data-rvm-moving] { position: relative; }
+  [data-rvm-moving]::before, [data-rvm-moving]::after, .rvm-hit-lift { content: ""; position: absolute; inset: 0; z-index: -1; }
+  [data-rvm-moving]::before { background: var(--rvm-ground); }
+  [data-rvm-moving]::after { border-radius: inherit; background-color: inherit; }
+  .rvm-hit-lift {
+    border-radius: inherit;
+    background: var(--rvm-surface);
+    box-shadow: 0 8px 22px rgb(10 74 68 / 0.16);
+    opacity: 0;
+  }
+  [data-rvm-rank] { position: relative; }
+  .rvm-roll { position: absolute; inset: 0 -8px; overflow: hidden; text-align: center; }
+  .rvm-roll > span { position: absolute; inset: 0; }
 
   /* ── Rivendy Play « Emerald Cinema » ───────────────────────────────────── */
   /* Focus clavier visible et vert sur tout l'espace Play (cartes, bannière,

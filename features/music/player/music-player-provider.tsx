@@ -12,10 +12,11 @@ import {
 } from "../music-api";
 import {
   SKIPPABLE_STREAM_ERRORS, addListened, artistName, grantStillUsable, isPlayable, nextIndex, nextRepeat,
-  previousAction, shouldCount, shouldPrefetchNext, shuffleKeepingCurrent, streamErrorMessage, thumbUrl,
+  previousAction, shouldCount, shouldPrefetchNext, shuffleKeepingCurrent, skipNextIndex, streamErrorMessage, thumbUrl,
   type MusicRelease, type MusicTrack, type RepeatMode,
 } from "../music-logic";
 import { inviteLogin } from "../music-login-invite";
+import { coverLeaves } from "../motion/cover-jump";
 
 /**
  * Lecteur Rivendy Music du site (Omnicanal lot D, 2026-10-21) : UN élément
@@ -31,16 +32,22 @@ export type QueueItem = { track: MusicTrack; release: MusicRelease };
 
 /** D'où vient la file (panneau « En cours de lecture ») : « Titres likés », un album, le Hit… */
 export type PlaySource = { label: string; href?: string | null };
-export type PlayOptions = { source?: PlaySource | null; shuffle?: boolean };
+export type PlayOptions = {
+  source?: PlaySource | null; shuffle?: boolean;
+  /** Ce que l'on a touché : sa pochette saute dans le mini-lecteur (motion/cover-jump). */
+  from?: Element;
+};
 /** File posée sans rien lire (réglages du 2026-10-29) ; `hint` la présente dans le lecteur (« Reprendre l’écoute »). */
 export type PrepareOptions = { source?: PlaySource | null; hint?: string | null };
 
-type PlayerContext = {
+export type PlayerContext = {
   queue: QueueItem[];
   index: number;
   current: QueueItem | null;
   playing: boolean;
   loading: boolean;
+  /** Un son s'entend (deux barres) ou non (le triangle) : l'icône des boutons de lecture. */
+  sounding: boolean;
   duration: number;
   preview: boolean;
   repeat: RepeatMode;
@@ -64,6 +71,11 @@ type PlayerContext = {
   toggle: () => void;
   next: () => void;
   previous: () => void;
+  /**
+   * Le titre où mènerait « Suivant » (1) ou « Précédent » (−1) en ce moment ;
+   * null s'il n'y en a pas, ou si celui en cours reprendrait au début.
+   */
+  beside: (way: 1 | -1) => QueueItem | null;
   seek: (seconds: number) => void;
   setVolume: (v: number) => void;
   toggleMute: () => void;
@@ -120,6 +132,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<PlaySource | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  // Ce que montrent les boutons : pendant un chargement, ils gardent leur icône,
+  // et le triangle ne devient pause qu'avec la première seconde entendue.
+  const [sounding, setSounding] = useState(false);
+  if (!loading && sounding !== playing) setSounding(playing);
 
   // État de l'écoute en cours (lu dans les gestionnaires, jamais au rendu).
   const listen = useRef({ trackId: "", listened: 0, lastPos: 0, counted: false, sessionId: null as string | null });
@@ -129,6 +145,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const tokenRef = useRef<string | null>(null);
   const marketRef = useRef<string | null>(null);
   const loadSeq = useRef(0);
+  /** La demande dont on entend le son : pendant qu'un titre se prépare, c'est encore le précédent. */
+  const heard = useRef(0);
   const queueRef = useRef<QueueItem[]>([]);
   const indexRef = useRef(0);
   const repeatRef = useRef<RepeatMode>("off");
@@ -231,6 +249,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const g = res.grant;
     listen.current = { trackId: item.track.id, listened: 0, lastPos: 0, counted: false, sessionId: g.playback_session_id };
     setPreview(!!g.preview);
+    heard.current = seq;
     audio.src = g.url;
     try {
       await audio.play();
@@ -265,12 +284,14 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
       setShuffled(true);
       setQueue(mixed);
       void loadAt(mixed, 0);
+      if (options.from) coverLeaves(options.from, mixed[0]);
       return;
     }
     originalOrder.current = null;
     setShuffled(false);
     setQueue(playable);
     void loadAt(playable, i);
+    if (options?.from) coverLeaves(options.from, playable[i]);
   }, [dialogs, loadAt, user]);
 
   const prepare = useCallback((items: QueueItem[], options?: PrepareOptions) => {
@@ -311,7 +332,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   const pause = useCallback(() => { audioRef.current?.pause(); }, []);
 
   const next = useCallback(() => {
-    const n = nextIndex(indexRef.current, queueRef.current.length, repeatRef.current === "one" ? "all" : repeatRef.current);
+    const n = skipNextIndex(indexRef.current, queueRef.current.length, repeatRef.current);
     if (n !== null) void loadAt(queueRef.current, n);
   }, [loadAt]);
 
@@ -329,10 +350,19 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     void loadAt(queueRef.current, p.index);
   }, [finishListen, loadAt]);
 
+  const beside = useCallback((way: 1 | -1) => {
+    const i = indexRef.current;
+    const to = way === 1
+      ? skipNextIndex(i, queueRef.current.length, repeatRef.current)
+      : previousAction(i, audioRef.current?.currentTime ?? 0).index;
+    return to === null || to === i ? null : queueRef.current[to];
+  }, []);
+
   const seek = useCallback((seconds: number) => {
     const audio = audioRef.current;
     if (!audio || !Number.isFinite(seconds)) return;
     audio.currentTime = Math.max(0, seconds);
+    setPosition(audio.currentTime); // le curseur reste où on l'a lâché, sans attendre que le son y soit
     listen.current.lastPos = audio.currentTime; // un saut ne compte pas comme de l'écoute
   }, []);
 
@@ -426,6 +456,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     setQueue([]);
     setIndex(0);
     setPlaying(false);
+    setLoading(false); // le chargement en cours est abandonné
     setExpanded(false);
     setPreview(false);
     setSource(null);
@@ -438,6 +469,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const audio = audioRef.current;
     if (!audio) return;
     const onTime = () => {
+      if (heard.current !== loadSeq.current) return; // la position du titre d'avant n'est pas celle du nouveau
       const pos = audio.currentTime;
       setPosition(pos);
       const l = listen.current;
@@ -464,13 +496,14 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     };
     const onPlay = () => setPlaying(true);
     // Pause pendant un chargement (« waiting ») : « playing » ne viendra pas, la roue s'arrête ici.
-    const onPause = () => { setPlaying(false); setLoading(false); };
+    // À la fin d'un titre, le navigateur dit aussi « pause » : « ended », juste après, décide de la suite.
+    const onPause = () => { if (audio.ended) return; setPlaying(false); setLoading(false); };
     const onWaiting = () => setLoading(true);
     const onPlaying = () => setLoading(false);
     const onEnded = () => {
       if (repeatRef.current === "one") { void loadAt(queueRef.current, indexRef.current); return; }
       const n = nextIndex(indexRef.current, queueRef.current.length, repeatRef.current);
-      if (n === null) { finishListen(); setPlaying(false); return; }
+      if (n === null) { finishListen(); setPlaying(false); setLoading(false); return; }
       void loadAt(queueRef.current, n);
     };
     const onError = () => {
@@ -599,11 +632,11 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
   }, [current, next, previous, seek, toggle]);
 
   const value = useMemo<PlayerContext>(() => ({
-    queue, index, current, playing, loading, duration, preview, repeat, shuffled, volume, muted, expanded, error, source, hint,
-    playQueue, prepare, playAt, toggle, next, previous, seek, setVolume, toggleMute, cycleRepeat, toggleShuffle, playNext, addToQueue,
+    queue, index, current, playing, loading, sounding, duration, preview, repeat, shuffled, volume, muted, expanded, error, source, hint,
+    playQueue, prepare, playAt, toggle, next, previous, beside, seek, setVolume, toggleMute, cycleRepeat, toggleShuffle, playNext, addToQueue,
     removeAt, clearUpcoming, close, setExpanded, pause,
-  }), [queue, index, current, playing, loading, duration, preview, repeat, shuffled, volume, muted, expanded, error,
-    playQueue, prepare, playAt, toggle, next, previous, seek, setVolume, toggleMute, cycleRepeat, toggleShuffle, playNext, addToQueue,
+  }), [queue, index, current, playing, loading, sounding, duration, preview, repeat, shuffled, volume, muted, expanded, error,
+    playQueue, prepare, playAt, toggle, next, previous, beside, seek, setVolume, toggleMute, cycleRepeat, toggleShuffle, playNext, addToQueue,
     removeAt, clearUpcoming, close, pause, source, hint]);
   const progress = useMemo(() => ({ position, duration, ready }), [position, duration, ready]);
 

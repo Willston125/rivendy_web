@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -26,6 +26,7 @@ import {
   type HomeRubric, type MusicRelease, type MusicTrack,
 } from "./music-logic";
 import { MusicInstallHint } from "./music-install-hint";
+import { useHitArrival } from "./motion/hit-arrival";
 import { countryIdsAvailableIn, type RivendyPlaylist } from "./music-rivendy";
 import { RivendyPlaylistResults, RivendyPlaylistsRow } from "./music-rivendy-views";
 import { loginHref } from "./music-pending";
@@ -89,9 +90,9 @@ export function MusicHomeView() {
     const all = uniqueReleases([featured, fresh]);
     const artists = await fetchArtistsByIds(distinctArtistIds(all).slice(0, 18)).catch(() => [] as MusicArtist[]);
     return { featured, fresh, hit, genres, artists, all, playlists };
-  });
+  }, { keep: true });
   // Les affiches en ligne, seulement sans Rivendy+ (statut lu, jamais deviné) : plusieurs défilent.
-  const banner = useLoad(plus.ready && !plus.active && market ? `music-ad:${market}` : null, () => fetchMusicBanners(market));
+  const banner = useLoad(plus.ready && !plus.active && market ? `music-ad:${market}` : null, () => fetchMusicBanners(market), { keep: true });
   const top = homeTop({
     plusSettled: plus.settled, plusReady: plus.ready, plusActive: plus.active, adLoading: banner.loading, hasAd: !!banner.data?.length,
   });
@@ -407,13 +408,13 @@ export function ExploreView() {
     ]);
     const tracks = await fetchTracksByIds(rows.filter((r) => r.kind === "track").map((r) => r.id));
     return { rows, tracks, playlists };
-  });
+  }, { keep: true });
   const playlistHits = (search.data?.playlists ?? []).filter((h) => countryIdsAvailableIn(h.country_ids, market));
   const catalog = useLoad(`cat:${market ?? ""}`, async () => {
     const [genres, releases] = await Promise.all([fetchGenres(), fetchNewReleases(market, 200)]);
     return { genres: availableGenres(releases, genres), releases };
-  });
-  const byGenre = useLoad(genre ? `g:${market ?? ""}:${genre}` : null, () => fetchNewReleases(market, 120, genre));
+  }, { keep: true });
+  const byGenre = useLoad(genre ? `g:${market ?? ""}:${genre}` : null, () => fetchNewReleases(market, 120, genre), { keep: true });
 
   const setGenre = (g: string | null) => {
     const sp = new URLSearchParams(window.location.search);
@@ -510,7 +511,8 @@ function SearchResults({ rows, tracks, playlists, query }: {
   const tile = (r: SearchRow, href: string, round = false) => (
     <li key={`${r.kind}-${r.id}`}>
       <Link href={href} className="flex items-center gap-3 rounded-md p-2 transition-colors hover:bg-rvm-text/[0.07]">
-        <Cover url={r.cover_url} size={160} alt="" className="h-14 w-14 shrink-0" rounded={round ? "rounded-full" : "rounded"} />
+        <Cover url={r.cover_url} size={160} alt="" className="h-14 w-14 shrink-0" rounded={round ? "rounded-full" : "rounded"}
+          release={r.kind === "release" ? r.id : undefined} />
         <span className="min-w-0">
           <span className="block truncate text-[15px] font-semibold">{r.title}</span>
           {r.subtitle ? <span className="block truncate text-[13px] text-rvm-soft">{r.subtitle}</span> : null}
@@ -593,6 +595,8 @@ export function HitView() {
   const week = rows[0]?.week_start;
   const total = queue.reduce((s, x) => s + Number(x.track.duration_seconds ?? 0), 0);
   const source = { label: "Rivendy Hit", href: "/music/hit" };
+  const list = useRef<HTMLDivElement>(null);
+  useHitArrival(list, scope === "all" ? "all:" : `country:${market ?? ""}`, rows);
 
   return (
     <CollectionPage tint={HIT_TINT} kicker="Classement" title="Rivendy Hit" cover={<IconTile icon={Trophy} />}
@@ -619,7 +623,7 @@ export function HitView() {
       {hit.error ? <ErrorState onRetry={hit.reload} />
         : hit.loading ? <ListSkeleton rows={8} />
         : queue.length === 0 ? <EmptyState title="Pas encore de classement pour cette semaine" text="Chaque lundi, les titres les plus écoutés de la semaine passée." />
-        : <TrackList items={queue} ranks={ranks} label="Rivendy Hit" source={source} stickyHeader />}
+        : <div ref={list}><TrackList items={queue} ranks={ranks} label="Rivendy Hit" source={source} stickyHeader /></div>}
     </CollectionPage>
   );
 }
@@ -632,7 +636,7 @@ export function AlbumView({ release, tracks, highlight }: { release: MusicReleas
   const tint = useCoverTint(release.cover_url);
   const queue = useMemo(() => toQueue(tracks, release), [tracks, release]);
   const more = useLoad(release.artist_id ? `more:${release.artist_id}:${market ?? ""}` : null,
-    () => fetchReleasesByArtist(release.artist_id as string, market));
+    () => fetchReleasesByArtist(release.artist_id as string, market), { keep: true });
   const others = (more.data ?? []).filter((r) => r.id !== release.id);
   const year = releaseYear(release);
   const total = tracks.reduce((s, t) => s + Number(t.duration_seconds ?? 0), 0);
@@ -646,7 +650,7 @@ export function AlbumView({ release, tracks, highlight }: { release: MusicReleas
   }, [highlight]);
 
   return (
-    <CollectionPage tint={tint} kicker={releaseKindLabel(release.kind)} title={release.title}
+    <CollectionPage tint={tint} kicker={releaseKindLabel(release.kind)} title={release.title} landing={release.id}
       cover={<Cover url={release.cover_url} size={480} alt={`Pochette de ${release.title}`} priority className="w-full shadow-2xl shadow-rvm-deep/50" rounded="rounded-md" />}
       description={release.description}
       meta={<MetaLine parts={[
@@ -725,7 +729,7 @@ export function ArtistView({ artist }: { artist: MusicArtist }) {
       fetchAppearances(artist.id, market).catch(() => [] as MusicRelease[]),
     ]);
     return { top, releases, appearances };
-  });
+  }, { keep: true });
   const queue = useMemo(() => toQueue(page.data?.top ?? []), [page.data]);
   const source = { label: artist.name, href: `/artist/${artist.id}` };
 

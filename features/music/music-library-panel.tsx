@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -157,7 +157,7 @@ export function EntryCover({ entry: e, className, size = 160 }: { entry: Library
         </span>
       );
   }
-  return <Cover url={e.cover} size={size} alt="" rounded="rounded" className={className} />;
+  return <Cover url={e.cover} size={size} alt="" rounded="rounded" className={className} release={e.id} />;
 }
 
 /** Lire une entrée de la bibliothèque : ses titres sont chargés au clic. */
@@ -166,8 +166,9 @@ function usePlayEntry(entry: LibraryEntry) {
   const market = useHomeMarket();
   const [busy, setBusy] = useState(false);
   const isThis = player.source?.href === entry.href && !!player.current;
-  async function play() {
+  async function play(e: MouseEvent<HTMLElement>) {
     if (isThis) { player.toggle(); return; }
+    const from = e.currentTarget;
     setBusy(true);
     const source = { label: entry.title, href: entry.href };
     try {
@@ -178,7 +179,7 @@ function usePlayEntry(entry: LibraryEntry) {
         const shown = entry.rivendy ? tracks.filter((t) => !t.music_releases || availableIn(t.music_releases, market)) : tracks;
         player.playQueue(toQueue(shown), 0, { source });
       }
-      else if (entry.kind === "album") { const { release, tracks } = await fetchRelease(entry.id); player.playQueue(toQueue(tracks, release), 0, { source }); }
+      else if (entry.kind === "album") { const { release, tracks } = await fetchRelease(entry.id); player.playQueue(toQueue(tracks, release), 0, { source, from }); }
       else player.playQueue(toQueue(await fetchArtistTopTracks(entry.id, market)), 0, { source });
     } catch {
       player.playQueue([], 0);

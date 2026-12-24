@@ -1,22 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  CassetteTape, ChevronDown, ListMusic, LoaderCircle, Maximize2, Music2, PanelRight, Pause, Play, Repeat, Repeat1, Shuffle,
-  SkipBack, SkipForward, Volume1, Volume2, VolumeX, X,
+  CassetteTape, ChevronDown, ListMusic, LoaderCircle, Maximize2, Music2, PanelRight, Repeat, Repeat1, Shuffle, SkipBack,
+  SkipForward, Volume1, Volume2, VolumeX, X,
 } from "lucide-react";
 import { isMusicPath } from "@/components/layout/hide-in-music";
 import { cn } from "@/lib/utils/cn";
 import { IconTile } from "../music-collection";
 import { useMusicLayoutOptional } from "../music-layout";
+import { RailTitles, RailView, fadingLook, useCassetteRail, type CassetteRail } from "../motion/cassette-rail";
+import { useMiniPlayerMotion } from "../motion/cover-jump";
+import { buzz } from "../motion/motion";
+import type { Way } from "../motion/motion-rules";
+import { usePlayerOpening } from "../motion/player-opening";
+import { holdTape } from "../motion/tape";
 import { artistName, formatPlayerTime, playerDuration, releaseKindLabel } from "../music-logic";
 import { Cover, Equalizer, LikeButton, QueueList, TrackMenuButton, iconButton } from "../music-ui";
 import { CassetteDeck, useMediaQuery, type DeckState } from "./cassette-player";
 import { LyricsButton } from "./lyrics";
 import { useMusicPlayer, useMusicProgress, type QueueItem } from "./music-player-provider";
+import { PlayPauseIcon, WaitRing } from "./play-icon";
 
 /**
  * Lecteur de Rivendy Musique. UN seul élément <audio> pour tout le site
@@ -58,7 +65,7 @@ export function MiniPlayer() {
   return (
     <>
       <div aria-hidden className="h-[calc(var(--rvm-player-h,76px)+8px)]" />
-      <section ref={bar} aria-label="Lecteur Rivendy Musique"
+      <section ref={bar} data-rvm-mini aria-label="Lecteur Rivendy Musique"
         className="rvm-scope rvm-deep fixed inset-x-0 bottom-0 z-[45] border-t border-rvm-line bg-rvm-panel/95 pb-[env(safe-area-inset-bottom)] text-rvm-text shadow-[0_-8px_30px_rgba(0,0,0,0.35)] backdrop-blur-md">
         <MobileProgress />
         <div className="mx-auto grid h-[74px] max-w-[1680px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 md:h-[90px] md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] md:gap-4 md:px-5">
@@ -94,7 +101,7 @@ export function MiniPlayer() {
         </div>
       </section>
       {queueOpen ? <QueuePanel onClose={() => setQueueOpen(false)} /> : null}
-      {p.expanded ? <FullPlayer /> : null}
+      <ExpandedPlayer />
     </>
   );
 }
@@ -113,7 +120,7 @@ export function MusicPlayerBar() {
   const queueOpen = !!layout?.rightVisible && layout.rightMode === "queue";
   return (
     <>
-      <section aria-label="Lecteur Rivendy Musique"
+      <section data-rvm-mini aria-label="Lecteur Rivendy Musique"
         className="rvm-scope rvm-deep hidden h-[84px] shrink-0 grid-cols-[minmax(180px,1fr)_minmax(0,1.6fr)_minmax(180px,1fr)] items-center gap-4 px-4 text-rvm-text md:grid">
         {cur ? <NowPlaying item={cur} /> : (
           <p className="truncate text-sm text-rvm-soft">Choisissez un titre pour l’écouter.</p>
@@ -140,7 +147,7 @@ export function MusicPlayerBar() {
           </button>
         </div>
       </section>
-      {p.expanded ? <FullPlayer /> : null}
+      <ExpandedPlayer />
     </>
   );
 }
@@ -149,15 +156,17 @@ export function MusicPlayerBar() {
 export function MobileMiniPlayer() {
   const p = useMusicPlayer();
   const cur = p.current;
+  const bar = useRef<HTMLElement>(null);
+  useMiniPlayerMotion(bar, p, { rises: true });
   if (!cur) return null;
   const { track: t, release: r } = cur;
   return (
-    <section aria-label="Lecteur Rivendy Musique" className="rvm-scope rvm-deep relative mx-2 mb-1.5 overflow-hidden rounded-2xl text-rvm-text shadow-lg shadow-rvm-deep/30 md:hidden">
+    <section ref={bar} data-rvm-mini aria-label="Lecteur Rivendy Musique" className="rvm-scope rvm-deep relative mx-2 mb-1.5 overflow-hidden rounded-2xl text-rvm-text shadow-lg shadow-rvm-deep/30 md:hidden">
       <div className="flex h-14 items-center gap-2.5 pl-2 pr-1">
         <button type="button" onClick={() => p.setExpanded(true)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
           aria-label={`Agrandir le lecteur : ${t.title}, ${artistName(r)}`}>
-          <Cover url={r.cover_url} size={160} alt="" className="h-10 w-10 shrink-0" rounded="rounded" />
-          <span className="min-w-0">
+          <Cover url={r.cover_url} size={160} alt="" className="rvm-face h-10 w-10 shrink-0" rounded="rounded" />
+          <span data-rvm-words className="min-w-0">
             <span className="block truncate text-[14px] font-semibold">{t.title}</span>
             <span className="block truncate text-[13px] text-rvm-soft">
               {p.hint ? <span className="font-semibold text-rvm-ink-accent">{p.hint} · </span> : null}{artistName(r)}
@@ -176,12 +185,14 @@ export function MobileMiniPlayer() {
 function NowPlaying({ item }: { item: QueueItem }) {
   const p = useMusicPlayer();
   const { track: t, release: r } = item;
+  const place = useRef<HTMLDivElement>(null);
+  useMiniPlayerMotion(place, p);
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div ref={place} className="flex min-w-0 items-center gap-3">
       <button type="button" onClick={() => p.setExpanded(true)} aria-label="Agrandir le lecteur" className="relative shrink-0 rounded-md">
-        <Cover url={r.cover_url} size={160} alt="" className="h-12 w-12 shadow-lg md:h-14 md:w-14" rounded="rounded-md" />
+        <Cover url={r.cover_url} size={160} alt="" className="rvm-face h-12 w-12 shadow-lg md:h-14 md:w-14" rounded="rounded-md" />
       </button>
-      <div className="min-w-0">
+      <div data-rvm-words className="min-w-0">
         <div className="flex items-center gap-2">
           <Link href={`/music/album/${r.id}?t=${t.id}`} className="hidden truncate text-[15px] font-semibold hover:underline md:block">{t.title}</Link>
           <button type="button" onClick={() => p.setExpanded(true)} className="min-h-7 truncate text-left text-[15px] font-semibold md:hidden">{t.title}</button>
@@ -203,19 +214,20 @@ function NowPlaying({ item }: { item: QueueItem }) {
 function PlayPause({ size }: { size: "sm" | "md" | "lg" }) {
   const p = useMusicPlayer();
   const dims = size === "lg" ? "h-16 w-16" : "h-11 w-11";
-  const icon = size === "lg" ? "h-7 w-7" : "h-5 w-5";
+  // Le titre est déjà demandé : un deuxième toucher ferait repartir l'attente, ou réentendre le titre d'avant.
+  const coming = p.loading && !p.playing;
   return (
-    <button type="button" onClick={p.toggle} disabled={!p.current} aria-label={p.playing ? "Pause" : "Lecture"}
-      className={cn("flex shrink-0 items-center justify-center rounded-full bg-rvm-accent text-rvm-on-accent shadow-lg shadow-rvm-accent/25 transition hover:scale-105 hover:bg-rvm-accent-hover active:scale-95 active:bg-rvm-accent-pressed disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:scale-100 motion-reduce:transition-none motion-reduce:hover:scale-100", dims)}>
-      {p.loading ? <LoaderCircle className={cn(icon, "motion-safe:animate-spin")} aria-hidden />
-        : p.playing ? <Pause className={cn(icon, "fill-current")} aria-hidden />
-        : <Play className={cn(icon, "ml-0.5 fill-current")} aria-hidden />}
+    <button type="button" onClick={() => { if (coming) return; p.toggle(); buzz(); }} disabled={!p.current}
+      aria-label={coming ? "Chargement…" : p.playing ? "Pause" : "Lecture"}
+      className={cn("relative flex shrink-0 items-center justify-center rounded-full bg-rvm-accent text-rvm-on-accent shadow-lg shadow-rvm-accent/25 transition hover:scale-105 hover:bg-rvm-accent-hover active:scale-95 active:bg-rvm-accent-pressed disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:scale-100 motion-reduce:transition-none motion-reduce:hover:scale-100", dims)}>
+      <PlayPauseIcon playing={p.sounding} className={size === "lg" ? "h-7 w-7" : "h-5 w-5"} />
+      <WaitRing waiting={p.loading} />
     </button>
   );
 }
 
-/** Aléatoire, précédent, lecture, suivant, répétition. */
-function Controls({ size }: { size: "bar" | "full" }) {
+/** Aléatoire, précédent, lecture, suivant, répétition. `onSkip` : le lecteur agrandi montre aussi de quel côté l'on va. */
+function Controls({ size, onSkip }: { size: "bar" | "full"; onSkip?: (way: Way) => void }) {
   const p = useMusicPlayer();
   const big = size === "full";
   const none = !p.current;
@@ -226,11 +238,11 @@ function Controls({ size }: { size: "bar" | "full" }) {
         className={cn(iconButton, p.shuffled && "text-rvm-ink-accent hover:text-rvm-ink-accent")}>
         <Shuffle className={big ? "h-5 w-5" : "h-4 w-4"} aria-hidden />
       </button>
-      <button type="button" onClick={p.previous} disabled={none} aria-label="Titre précédent" className={cn(iconButton, "text-rvm-text")}>
+      <button type="button" onClick={() => (onSkip ? onSkip(-1) : p.previous())} disabled={none} aria-label="Titre précédent" className={cn(iconButton, "text-rvm-text")}>
         <SkipBack className={cn(big ? "h-7 w-7" : "h-5 w-5", "fill-current")} aria-hidden />
       </button>
       <PlayPause size={big ? "lg" : "md"} />
-      <button type="button" onClick={p.next} disabled={none || (p.index >= p.queue.length - 1 && p.repeat === "off")} aria-label="Titre suivant"
+      <button type="button" onClick={() => (onSkip ? onSkip(1) : p.next())} disabled={none || (p.index >= p.queue.length - 1 && p.repeat === "off")} aria-label="Titre suivant"
         className={cn(iconButton, "text-rvm-text")}>
         <SkipForward className={cn(big ? "h-7 w-7" : "h-5 w-5", "fill-current")} aria-hidden />
       </button>
@@ -255,29 +267,45 @@ function useShownDuration(): { position: number; total: number | null; ready: bo
  * (flèches), le déplacement est immédiat. Tant que le fichier n'est pas
  * chargé (file reprise, chargement), la barre est inactive et la durée
  * affichée est celle du titre ; « –:–– » si elle n'est pas connue.
+ *
+ * 🎬 Réaction « Avancer » (validée le 2026-12-23, lecteur agrandi) : les bobines
+ * tournent avec le doigt, dans les deux sens, et la minute visée s'affiche juste
+ * au-dessus. La musique, elle, ne saute qu'au moment où il lâche.
  */
 function Seek({ className, large = false }: { className?: string; large?: boolean }) {
   const p = useMusicPlayer();
   const { position, total, ready } = useShownDuration();
-  const [drag, setDrag] = useState<number | null>(null);
-  const dragging = useRef(false);
+  const id = p.current?.track.id;
+  // Ce que tient le doigt, et sur quel titre : si un autre arrive entre-temps, il ne tient plus rien.
+  const [grip, setGrip] = useState<{ id?: string; at: number } | null>(null);
+  const held = grip?.id === id ? grip?.at : undefined;
   const max = Math.max(1, Math.floor(total ?? 0));
-  const value = Math.min(drag ?? position, max);
+  const value = Math.min(held ?? position, max);
   const pct = total ? Math.min(100, (value / total) * 100) : 0;
-  const commit = (v: number) => { dragging.current = false; p.seek(v); setDrag(null); };
+  const off = !ready || !p.current;
+  const letGo = () => { setGrip(null); if (large) holdTape(null); };
   const loadingLabel = p.loading && !ready;
   return (
-    <div className={cn("flex items-center gap-2 text-xs tabular-nums text-rvm-soft", className)}>
+    <div data-rvm-rise={large ? "" : undefined} className={cn("flex items-center gap-2 text-xs tabular-nums text-rvm-soft", className)}>
       <span className="w-10 text-right">{p.current ? formatPlayerTime(value) : "–:––"}</span>
-      <input type="range" min={0} max={max} step={1} value={Math.floor(value)} disabled={!ready || !p.current}
-        onPointerDown={() => { dragging.current = true; }}
-        onChange={(e) => { const v = Number(e.target.value); if (dragging.current) setDrag(v); else p.seek(v); }}
-        onPointerUp={(e) => { if (dragging.current) commit(Number(e.currentTarget.value)); }}
-        onPointerCancel={() => { dragging.current = false; setDrag(null); }}
-        aria-label="Position dans le titre"
-        aria-valuetext={loadingLabel ? "Chargement du titre" : `${formatPlayerTime(value)} sur ${formatPlayerTime(total)}`}
-        style={{ "--pct": `${pct}%` } as CSSProperties}
-        className={cn("rvm-range min-w-0 flex-1", large && "rvm-range-lg")} />
+      <span className="relative flex min-w-0 flex-1" style={{ "--part": Math.floor(value) / max } as CSSProperties}>
+        <input type="range" min={0} max={max} step={1} value={Math.floor(value)} disabled={off}
+          onPointerDown={() => { if (off) return; setGrip({ id, at: position }); if (large) buzz(); }}
+          onChange={(e) => {
+            const at = Number(e.target.value);
+            if (held === undefined) return p.seek(at); // au clavier
+            setGrip({ id, at });
+            if (large) holdTape(at / max);
+          }}
+          onPointerUp={(e) => { if (held !== undefined) p.seek(Number(e.currentTarget.value)); letGo(); }}
+          onPointerCancel={letGo}
+          aria-label="Position dans le titre"
+          aria-valuetext={loadingLabel ? "Chargement du titre" : `${formatPlayerTime(value)} sur ${formatPlayerTime(total)}`}
+          data-held={held === undefined ? undefined : ""}
+          style={{ "--pct": `${pct}%` } as CSSProperties}
+          className={cn("rvm-range min-w-0 flex-1", large && "rvm-range-lg")} />
+        {large ? <span aria-hidden className="rvm-minute"><b>{formatPlayerTime(value)}</b></span> : null}
+      </span>
       <span className="w-10" title={ready ? undefined : "Durée du titre (fichier pas encore chargé)"}>{p.current ? formatPlayerTime(total) : "–:––"}</span>
     </div>
   );
@@ -355,6 +383,17 @@ function useCassetteMode(): [boolean, (on: boolean) => void] {
   return [on, set];
 }
 
+/** Le lecteur agrandi, gardé à l'écran le temps qu'il se referme. */
+function ExpandedPlayer() {
+  const { expanded, current } = useMusicPlayer();
+  const [shown, setShown] = useState(false);
+  const closed = useCallback(() => setShown(false), []);
+  const open = expanded && !!current;
+  if (open && !shown) setShown(true);
+  if (!current && shown) setShown(false); // plus de titre : rien à refermer
+  return shown && current ? <FullPlayer item={current} open={open} closed={closed} /> : null;
+}
+
 /**
  * Vue agrandie « radio-cassette » (2026-10-29, maquette du propriétaire) :
  * la radio-cassette Rivendy (ordinateur, tablette) ou une cassette compacte
@@ -363,36 +402,44 @@ function useCassetteMode(): [boolean, (on: boolean) => void] {
  * lecteur et ne touche ni au son ni aux médias. Ouvrir, réduire, rouvrir :
  * même titre, même position, même file (tout vit dans le lecteur du site).
  */
-function FullPlayer() {
+function FullPlayer({ item: cur, open, closed }: { item: QueueItem; open: boolean; closed: () => void }) {
   const p = useMusicPlayer();
-  const cur = p.current;
+  const root = useRef<HTMLDivElement>(null);
   const reduce = useRef<HTMLButtonElement>(null);
   const { setExpanded } = p;
+  const close = useCallback(() => setExpanded(false), [setExpanded]);
   const [cassette, setCassette] = useCassetteMode();
   // Téléphone ou écran bas (paysage) : la cassette seule, plus compacte.
   const compact = useMediaQuery("(max-width: 767px), (max-height: 560px)");
   // Téléphone en paysage : la cassette à gauche, le titre et les commandes à droite.
   const sideBySide = useMediaQuery("(max-height: 560px) and (min-width: 560px) and (orientation: landscape)");
+  // D'abord les lignes de la file que l'on peut voir ; les autres une fois le lecteur en place.
+  const [rows, setRows] = useState(() => Math.ceil(window.innerHeight / 56));
+  const { rail, skip } = useCassetteRail(cur, p, compact ? (cassette ? 320 : 720) : null);
+  const opened = useCallback(() => {
+    rail.unlock();
+    startTransition(() => setRows(50));
+  }, [rail]);
+  usePlayerOpening(root, { open, leave: close, moving: rail.lock, opened, closed });
   useEffect(() => {
-    reduce.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setExpanded(false); };
+    if (!open) return;
+    reduce.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", onKey);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = overflow; };
-  }, [setExpanded]);
-  if (!cur) return null;
+    return () => document.removeEventListener("keydown", onKey);
+  }, [close, open]);
   const { track: t, release: r } = cur;
-  const close = () => p.setExpanded(false);
   const state: DeckState = p.loading ? "loading" : p.playing ? "playing" : "paused";
   const albumHref = `/music/album/${r.id}`;
   const fromAlbum = p.source?.href === albumHref;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Lecteur agrandi" className="rvm-scope fixed inset-0 z-[55] overflow-y-auto overflow-x-hidden bg-rvm-ground text-rvm-text">
+    <div ref={root} role="dialog" aria-modal="true" aria-label="Lecteur agrandi"
+      className="rvm-scope fixed inset-0 z-[55] overflow-y-auto overflow-x-hidden overscroll-contain bg-rvm-ground text-rvm-text">
       <PlayerBackdrop />
+      <div aria-hidden data-rvm-veil className="pointer-events-none fixed inset-0 bg-rvm-deep opacity-0" />
       <div className="relative mx-auto flex min-h-full max-w-[1500px] flex-col px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6 lg:px-8">
-        <header className="flex items-center justify-between gap-2 py-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
+        <header data-rvm-rise className="flex items-center justify-between gap-2 py-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
           <button ref={reduce} type="button" onClick={close}
             className="inline-flex h-11 items-center gap-1.5 justify-self-start rounded-full px-2 text-[15px] font-semibold text-rvm-text hover:bg-rvm-text/[0.07]">
             <ChevronDown className="h-5 w-5" aria-hidden /> Réduire
@@ -416,27 +463,20 @@ function FullPlayer() {
           <section aria-label="Lecture en cours"
             className={cn("flex min-w-0 flex-col items-center", sideBySide && "grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-center gap-6")}>
             <div className="flex w-full flex-col items-center">
-              <p className="max-w-full text-center">
+              <p data-rvm-rise className="max-w-full text-center">
                 <span className="block text-[12px] font-extrabold uppercase tracking-[0.3em] text-rvm-soft">Vous écoutez</span>
                 <span className="mt-0.5 block truncate font-rvm-display text-lg font-extrabold">{p.source?.label ?? r.title}</span>
               </p>
-              <PlayerStage item={cur} state={state} cassette={cassette} compact={compact} />
+              <PlayerStage item={cur} state={state} cassette={cassette} compact={compact} rail={rail} />
             </div>
 
             <div className={cn("w-full max-w-3xl", !sideBySide && "mt-4")}>
-              <div className="flex items-start gap-4">
+              <div data-rvm-rise className="flex items-start gap-4">
                 <div className="min-w-0 flex-1">
                   <StatePill state={state} />
-                  <Link href={`${albumHref}?t=${t.id}`} onClick={close}
-                    className="mt-2.5 line-clamp-2 break-words font-rvm-display text-3xl font-black leading-[1.05] tracking-tight hover:underline sm:text-4xl lg:text-[44px]">
-                    {t.title}
-                  </Link>
-                  {r.artist_id
-                    ? <Link href={`/artist/${r.artist_id}`} onClick={close} className="mt-1.5 block truncate text-lg font-semibold hover:underline">{artistName(r)}</Link>
-                    : <p className="mt-1.5 truncate text-lg font-semibold">{artistName(r)}</p>}
-                  <p className="mt-0.5 truncate text-sm text-rvm-soft">
-                    <Link href={albumHref} onClick={close} className="hover:text-rvm-text hover:underline">{r.title}</Link> · {releaseKindLabel(r.kind)}
-                  </p>
+                  {compact
+                    ? <RailTitles rail={rail} className="relative mt-2.5 touch-pan-y">{(shown) => <TitleBlock item={shown} close={close} />}</RailTitles>
+                    : <div className="mt-2.5"><TitleBlock item={cur} close={close} /></div>}
                   {/* Audit 23, lot M2 (« Paroles 2 ») : seulement si le titre a des paroles. */}
                   <LyricsButton key={t.id} track={t} release={r} />
                 </div>
@@ -446,25 +486,25 @@ function FullPlayer() {
                 </span>
               </div>
               {p.preview ? (
-                <p className="mt-4 rounded-xl border border-rvm-premium/40 bg-rvm-premium/10 px-3 py-2 text-sm text-rvm-soft">
+                <p data-rvm-rise className="mt-4 rounded-xl border border-rvm-premium/40 bg-rvm-premium/10 px-3 py-2 text-sm text-rvm-soft">
                   Extrait de 30 s · titre réservé aux abonnés.{" "}
                   <Link href="/plus" onClick={close} className="font-bold text-rvm-text underline">Découvrir Rivendy+</Link>
                 </p>
               ) : null}
               <Seek className="mt-4" large />
-              <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <div data-rvm-rise className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                 <span aria-hidden />
-                <Controls size="full" />
+                <Controls size="full" onSkip={skip} />
                 <div className="hidden justify-end md:flex"><Volume large /></div>
               </div>
               {p.error ? <p role="alert" className="mt-4 text-center text-sm font-semibold text-red-700">{p.error}</p> : null}
             </div>
           </section>
 
-          <aside aria-label="File d’attente"
+          <aside aria-label="File d’attente" data-rvm-rise
             className="flex min-h-0 flex-col rounded-3xl border border-rvm-line bg-rvm-surface/90 p-4 shadow-[0_18px_44px_rgb(6_63_59/0.08)] backdrop-blur-sm lg:sticky lg:top-4 lg:h-[calc(100dvh-6rem)] lg:min-h-[420px] lg:self-start">
             <h2 className="px-2 font-rvm-display text-xl font-extrabold">File d’attente</h2>
-            <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain"><QueueList limit={50} /></div>
+            <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain"><QueueList limit={rows} /></div>
             {p.source?.href ? (
               <Link href={p.source.href} onClick={close}
                 className="mt-3 flex items-center gap-3 rounded-xl border-t border-rvm-line px-2 pt-4 transition-colors hover:text-rvm-ink-accent">
@@ -480,29 +520,58 @@ function FullPlayer() {
           </aside>
         </div>
       </div>
+      {/* Pendant qu'il se referme, ses boutons ne répondent plus. */}
+      <div aria-hidden hidden={open} className="fixed inset-0 z-10" />
     </div>
   );
 }
 
-/** La platine (radio-cassette ou cassette compacte), ou la grande pochette hors « Mode cassette ». */
-function PlayerStage({ item, state, cassette, compact }: { item: QueueItem; state: DeckState; cassette: boolean; compact: boolean }) {
+/** Titre → sa sortie, artiste → sa page. */
+function TitleBlock({ item: { track: t, release: r }, close }: { item: QueueItem; close: () => void }) {
+  const albumHref = `/music/album/${r.id}`;
+  return (
+    <>
+      <Link href={`${albumHref}?t=${t.id}`} onClick={close}
+        className="line-clamp-2 break-words font-rvm-display text-3xl font-black leading-[1.05] tracking-tight hover:underline sm:text-4xl lg:text-[44px]">
+        {t.title}
+      </Link>
+      {r.artist_id
+        ? <Link href={`/artist/${r.artist_id}`} onClick={close} className="mt-1.5 block truncate text-lg font-semibold hover:underline">{artistName(r)}</Link>
+        : <p className="mt-1.5 truncate text-lg font-semibold">{artistName(r)}</p>}
+      <p className="mt-0.5 truncate text-sm text-rvm-soft">
+        <Link href={albumHref} onClick={close} className="hover:text-rvm-text hover:underline">{r.title}</Link> · {releaseKindLabel(r.kind)}
+      </p>
+    </>
+  );
+}
+
+/** La platine (radio-cassette ou cassette compacte), ou la grande pochette hors « Mode cassette ». Sur téléphone, elle se fait glisser (`rail`). */
+function PlayerStage({ item, state, cassette, compact, rail }: {
+  item: QueueItem; state: DeckState; cassette: boolean; compact: boolean; rail: CassetteRail;
+}) {
+  const slides = compact ? { ...rail.handlers, ref: rail.grip } : undefined;
   if (!cassette) {
+    const cover = ({ release: r }: QueueItem) => (
+      <Cover url={r.cover_url} size={720} alt={`Pochette de ${r.title}`} priority
+        className={cn("rvm-face w-full shadow-2xl shadow-rvm-deep/30 ring-1 ring-rvm-text/10 transition-transform duration-500 motion-reduce:transition-none",
+          state === "playing" ? "scale-100" : "scale-[0.97]")}
+        rounded="rounded-3xl" />
+    );
     return (
-      <div className="mt-4 w-[min(100%,420px,max(220px,calc(100dvh-460px)))]">
-        <Cover url={item.release.cover_url} size={720} alt={`Pochette de ${item.release.title}`} priority
-          className={cn("w-full shadow-2xl shadow-rvm-deep/30 ring-1 ring-rvm-text/10 transition-transform duration-500 motion-reduce:transition-none",
-            state === "playing" ? "scale-100" : "scale-[0.97]")}
-          rounded="rounded-3xl" />
+      <div data-rvm-stage {...slides} className={cn("mt-4 w-[min(100%,420px,max(220px,calc(100dvh-460px)))]", compact && "touch-pan-y")}>
+        <div data-rvm-flight className="relative">
+          {compact ? <RailView rail={rail} look={fadingLook}>{cover}</RailView> : cover(item)}
+        </div>
       </div>
     );
   }
   return (
     // Largeur réglée sur la hauteur de la fenêtre : titre et commandes restent à l'écran.
-    <div className={cn("relative mt-3", compact
-      ? "w-[min(100%,380px,max(240px,calc((100dvh-150px)*1.4)))]"
+    <div data-rvm-stage {...slides} className={cn("relative mt-3", compact
+      ? "w-[min(100%,380px,max(240px,calc((100dvh-150px)*1.4)))] touch-pan-y"
       : "w-[min(100%,980px,max(420px,calc((100dvh-430px)*2.08)))]")}>
       <SoundWaves />
-      <CassetteDeck item={item} state={state} compact={compact} />
+      <CassetteDeck item={item} state={state} compact={compact} rail={rail} />
     </div>
   );
 }
@@ -523,7 +592,7 @@ function StatePill({ state }: { state: DeckState }) {
 /** Ondes et notes citron derrière la platine (décor, n'intercepte aucun clic). */
 function SoundWaves() {
   return (
-    <svg aria-hidden focusable="false" viewBox="0 0 1200 400" preserveAspectRatio="none"
+    <svg data-rvm-decor aria-hidden focusable="false" viewBox="0 0 1200 400" preserveAspectRatio="none"
       className="pointer-events-none absolute left-1/2 top-[6%] h-[72%] w-[min(118%,100vw)] -translate-x-1/2 text-rvm-accent opacity-70">
       <path d="M0 250 C 150 120, 300 330, 450 200 S 750 90, 900 210 S 1100 300, 1200 170" fill="none" stroke="currentColor" strokeWidth="3" />
       <path d="M0 290 C 170 170, 320 360, 480 240 S 760 140, 920 250 S 1110 330, 1200 220" fill="none" stroke="currentColor" strokeOpacity="0.55" strokeWidth="2" />
@@ -547,7 +616,7 @@ function Music2Glyph() {
 /** Fond du lecteur : menthe, soleil doux et feuillages flous aux coins (décor). */
 function PlayerBackdrop() {
   return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+    <div aria-hidden data-rvm-sky className="pointer-events-none fixed inset-0 overflow-hidden">
       <div className="rvm-player-sky absolute inset-0" />
       <Foliage className="absolute -bottom-16 -left-16 h-80 w-80 rotate-12 opacity-60 blur-[2px]" />
       <Foliage className="absolute -left-20 top-24 h-64 w-64 -rotate-[24deg] opacity-35 blur-[3px]" />

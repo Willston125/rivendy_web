@@ -106,7 +106,7 @@ export function PlaylistCover({ covers, className, size = 480 }: { covers: strin
   return <IconTile icon={ListMusic} tone="night" className={className} />;
 }
 
-export function CollectionPage({ tint, kicker, title, cover, meta, description, actions, compactActions, children, roundCover = false }: {
+export function CollectionPage({ tint, kicker, title, cover, meta, description, actions, compactActions, children, roundCover = false, landing }: {
   tint: [number, number, number] | null;
   kicker: string;
   title: string;
@@ -119,6 +119,8 @@ export function CollectionPage({ tint, kicker, title, cover, meta, description, 
   compactActions?: ReactNode;
   children: ReactNode;
   roundCover?: boolean;
+  /** Page d'une sortie (id) : la pochette touchée y arrive (motion/page-flight). */
+  landing?: string;
 }) {
   const [r, g, b] = tint ?? DEFAULT_TINT;
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -149,7 +151,7 @@ export function CollectionPage({ tint, kicker, title, cover, meta, description, 
 
   const style = { "--hdr": `${r} ${g} ${b}` } as CSSProperties;
   return (
-    <div style={style}>
+    <div style={style} data-rvm-landing={landing}>
       <div aria-hidden={!compact}
         className={cn("sticky top-0 z-20 -mb-16 flex h-16 items-center gap-3 bg-rvm-deep px-4 shadow-lg shadow-rvm-deep/20 transition-opacity duration-200 motion-reduce:transition-none @2xl:px-6",
           compact ? "opacity-100" : "pointer-events-none opacity-0")}>
@@ -160,7 +162,7 @@ export function CollectionPage({ tint, kicker, title, cover, meta, description, 
       <header className="rvm-collection-header px-4 pb-6 pt-20 @2xl:px-6 @2xl:pt-24">
         <div className="flex flex-col gap-5 @xl:flex-row @xl:items-end">
           <div className={cn("w-40 shrink-0 @xl:w-48 @4xl:w-56", roundCover && "overflow-hidden rounded-full")}>{cover}</div>
-          <div className="min-w-0 text-white">
+          <div data-rvm-follow className="min-w-0 text-white">
             <p className="text-sm font-bold text-rvm-accent">{kicker}</p>
             <h1 className="mt-1 line-clamp-3 break-words font-rvm-display text-[clamp(2rem,7cqw,5.5rem)] font-black leading-[0.98] tracking-tight">{title}</h1>
             {description ? <p className="mt-3 line-clamp-2 max-w-2xl text-sm text-white/80">{description}</p> : null}
@@ -169,11 +171,11 @@ export function CollectionPage({ tint, kicker, title, cover, meta, description, 
         </div>
       </header>
 
-      <div ref={actionsRef} className="rvm-collection-actions flex flex-wrap items-center gap-3 px-4 py-5 @2xl:gap-5 @2xl:px-6">
+      <div ref={actionsRef} data-rvm-follow className="rvm-collection-actions flex flex-wrap items-center gap-3 px-4 py-5 @2xl:gap-5 @2xl:px-6">
         {actions}
       </div>
 
-      <div className="px-2 pb-8 @2xl:px-4">{children}</div>
+      <div data-rvm-follow className="px-2 pb-8 @2xl:px-4">{children}</div>
     </div>
   );
 }

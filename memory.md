@@ -930,3 +930,48 @@ propositions » : « Accueil 1 », « Pochette 1 », « Page 1 ».
   « Playlists » filtrée par marché (`country_ids`).
 - Vérifié : types 0 erreur, lint 0, essais 210/210 (dont `music-rivendy` 5/5, `music-logic` 36/36). Écrans PAS vus
   au navigateur (pas de `npm run dev` sans demande ; aucune playlist Rivendy en ligne pour l'instant).
+
+## Rivendy Musique, réactions animées (2026-12-24, branche `feat/musique-reactions`)
+
+Huit réactions choisies par le propriétaire le 23/12 sur une démo (« Je valide tout », puis « Passe au site »). Miroir de
+l'app (`feat/musique-reactions` de rivendy_app) : mêmes gestes, mêmes ressorts. Elles AJOUTENT du mouvement : au repos,
+aucun écran validé ne change. Aucune dépendance, aucun SQL. Code dans `features/music/motion/` :
+
+| Réaction | Fichier | Où c'est branché |
+|---|---|---|
+| Ouvrir une sortie, et en revenir | `page-flight.tsx` | `music-shell.tsx` ; `<Cover release={id}>`, `CollectionPage landing` |
+| Le Hit du lundi | `hit-arrival.ts` | `HitView` |
+| Toucher un titre | `cover-jump.ts` | `playQueue(…, { from })`, `useMiniPlayerMotion` |
+| Ouvrir le lecteur, le refermer en tirant | `player-opening.ts` | lecteur agrandi (`mini-player.tsx`) |
+| Lecture et pause | `tape.ts`, `player/play-icon.tsx` | cassette, tous les boutons de lecture |
+| Changer de titre (téléphone seulement) | `cassette-rail.tsx` | lecteur agrandi ; mini-lecteur : `cover-jump.ts` |
+| Avancer | `tape.ts`, `.rvm-minute` (`site.css`) | barre du lecteur agrandi |
+| J'aime | `like-burst.ts` | `LikeButton` |
+
+- **Règles** : l'action part d'abord (le son est demandé AVANT tout mouvement) ; l'état final est posé par React, le
+  mouvement ne fait que le montrer ; rien ne tourne au repos ni page cachée ; « réduire les animations » = l'état final
+  tout de suite (`still()`, relu à chaque geste). Les calculs sont dans `motion-rules.ts` (purs, testés).
+- **Une nouvelle carte de sortie** passe `release={id}` à `Cover` ; **un nouveau bouton qui lance un titre** passe
+  `from: e.currentTarget` à `playQueue`. Sans cela, tout marche, sans la pochette qui voyage.
+- **Retour arrière** (`music-return.ts`) : la page se rouvre là où on l'avait laissée, puis se met à jour. Avant, elle
+  repartait d'en haut et se rechargeait : la pochette n'aurait plus eu de carte où revenir. `useLoad(…, { keep: true })`
+  est réservé aux données publiques, jamais au compte. Revenu en glissant depuis le bord (iPhone, Android récent), le
+  navigateur a déjà montré la page d'avant : la pochette ne refait pas le chemin (`hasUAVisualTransition` ; un vieux Safari,
+  qui ne le dit pas, ne la rejoue jamais).
+- **Hit** : l'ancien classement ne s'affiche que le temps du mouvement (3 s au plus dès qu'une ligne est à l'écran), une
+  fois par semaine et par classement (`rivendy_music_hit_seen_v1`).
+- **Lecteur** (`music-player-provider.tsx`) : `sounding` (l'icône ne change qu'au premier son), `beside` (le titre d'à
+  côté), `heard` (pendant un chargement, la position du titre d'avant ne s'affiche plus). « Précédent » reprend toujours
+  le titre au début après 3 secondes.
+- **Pièges** : 1. un arrondi (`border-radius`) dans la même animation qu'un déplacement oblige la page à tout jouer
+  elle-même : deux animations séparées. 2. `getAnimations()` recalcule les styles : jamais à chaque image. 3. Une radio
+  ne laisse sa place au titre qu'une fois le lien du son arrivé (environ 1 s) : le saut l'attend. 4. Chrome avale le
+  toucher qui suit un glissement rapide si `touchmove` n'est pas retenu (`rail.grip`). 5. En développement, la feuille de
+  style servie est parfois l'ancienne : vérifier avant de juger. 6. Dans une boucle d'images, compter le temps en entier
+  (`elapsed`) : plafonné, le mouvement durait plus longtemps sur un appareil lent.
+- **Défaut ancien, PAS corrigé** : si le serveur refuse un titre, celui d'avant continue de jouer alors que l'écran
+  affiche le nouveau (`loadAt` ne coupe pas l'ancien son).
+- Vérifié : types 0, lint 0, tous les `check:*` au vert (`check:music` 61/61). Essayé en développement sur le PC avec un
+  faux serveur et les règles de sécurité du site actives : Chrome (téléphone 390, ordinateur 1280, animations réduites)
+  et Firefox 156 (ordinateur seulement) ; essais dans `rivendy_video/reactions_musique/essais/site/`, hors dépôt. Reste
+  à essayer sur un vrai téléphone et sur un iPhone (Safari).

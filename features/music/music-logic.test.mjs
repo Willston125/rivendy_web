@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   artistName, trackSubtitle, isPlayable, availableIn, releaseKindLabel, formatDuration, releaseMeta,
   thumbUrl, hitMovement, countThreshold, addListened, shouldCount, shouldPrefetchNext, grantStillUsable,
-  SKIPPABLE_STREAM_ERRORS, streamErrorMessage, nextRepeat, nextIndex, previousAction, shuffleKeepingCurrent,
+  SKIPPABLE_STREAM_ERRORS, streamErrorMessage, nextRepeat, nextIndex, skipNextIndex, previousAction, shuffleKeepingCurrent,
   isValidPlaylistName, searchable, discography,
 } from "./music-logic.ts";
 
@@ -94,6 +94,9 @@ test("file d'attente : répétition, suivant, précédent, aléatoire", () => {
   assert.equal(nextIndex(2, 3, "off"), null);
   assert.equal(nextIndex(2, 3, "all"), 0);
   assert.equal(nextIndex(1, 3, "one"), 1);
+  // « Suivant » touché par l'auditeur : un titre qui se répète cède quand même la place.
+  assert.deepEqual([skipNextIndex(1, 3, "one"), skipNextIndex(2, 3, "one")], [2, 0]);
+  assert.deepEqual([skipNextIndex(0, 3, "off"), skipNextIndex(2, 3, "off"), skipNextIndex(2, 3, "all")], [1, null, 0]);
   assert.deepEqual(previousAction(2, 10), { restart: true, index: 2 });
   assert.deepEqual(previousAction(2, 1), { restart: false, index: 1 });
   assert.deepEqual(previousAction(0, 1), { restart: true, index: 0 });

@@ -19,6 +19,7 @@ import { MusicLayoutProvider, RIGHT_MAX, RIGHT_MIN, useMusicLayout } from "./mus
 import { AppSwitcher, ARTIST_SPACE_PATH, ArtistSpaceCard, LibraryLinks, MusicNav } from "./music-nav";
 import { NowPlayingPanel } from "./music-now-playing";
 import { MusicPosterHost } from "./music-poster";
+import { PageFlight } from "./motion/page-flight";
 import { MobileMiniPlayer, MusicPlayerBar } from "./player/mini-player";
 import { useMusicPlayer } from "./player/music-player-provider";
 import { RadioBar, useRadioPlayer } from "./radio/radio-player";
@@ -62,9 +63,6 @@ function ShellFrame({ fontClassName, children }: { fontClassName?: string; child
     return () => { delete html.dataset.world; html.style.overflow = overflow; };
   }, []);
 
-  // Chaque page s'ouvre en haut du panneau central (la fenêtre, elle, ne bouge pas).
-  useEffect(() => { center.current?.scrollTo({ top: 0 }); }, [pathname]);
-
   const docked = layout.wide && layout.rightOpen && !!player.current;
   return (
     <div className={cn("rvm-scope flex h-dvh flex-col overflow-hidden bg-rvm-ground font-rvm-body text-rvm-text", fontClassName)}>
@@ -88,6 +86,8 @@ function ShellFrame({ fontClassName, children }: { fontClassName?: string; child
           {children}
           <MusicFooter />
         </div>
+        {/* Après le panneau : React lui donne sa référence avant de monter celui-ci. */}
+        <PageFlight page={pathname} center={center} />
 
         {docked ? (
           <div style={{ width: layout.shownRight }} className="relative hidden min-h-0 shrink-0 border-l border-rvm-line min-[1600px]:flex">

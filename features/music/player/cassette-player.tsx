@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "@/lib/utils/cn";
+import { RailView, besideLook, type CassetteRail } from "../motion/cassette-rail";
+import { tapeRadii } from "../motion/motion-rules";
+import { useTape } from "../motion/tape";
 import { artistName } from "../music-logic";
 import { Cover } from "../music-ui";
 import { useMusicProgress, type QueueItem } from "./music-player-provider";
@@ -72,8 +75,8 @@ export function useMediaQuery(query: string): boolean {
 }
 
 /**
- * Changement de morceau : la cassette sort (160 ms) puis la suivante entre
- * (220 ms). Plusieurs changements rapides ne s'empilent pas : la sortie en
+ * Changement de morceau dans la radio-cassette : la cassette sort (160 ms) puis
+ * la suivante entre (220 ms). Plusieurs changements rapides ne s'empilent pas : la sortie en
  * cours prend, à sa fin, le morceau réellement actif à ce moment-là. C'est
  * de l'affichage seulement : la lecture, elle, n'attend rien.
  */
@@ -122,27 +125,48 @@ function useCassetteSwap(item: QueueItem, reduce: boolean): { shown: QueueItem; 
 /**
  * La platine : radio-cassette (ordinateur, tablette) ou cassette compacte
  * (téléphone, écran bas), avec l'état réel du lecteur pour les animations.
+ *
+ * La cassette n'est dans aucun morceau du décor (`data-rvm-decor`) : à
+ * l'ouverture du lecteur (motion/player-opening), elle vole au-dessus de la
+ * platine pendant que celle-ci apparaît, puis s'y enclenche.
+ *
+ * Celle qui sort garde sa bande et freine : seule la cassette du titre en cours
+ * suit la musique (`live`).
  */
-export function CassetteDeck({ item, state, compact }: { item: QueueItem; state: DeckState; compact: boolean }) {
-  const reduce = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const { shown, phase } = useCassetteSwap(item, reduce);
+export function CassetteDeck({ item, state, compact, rail }: { item: QueueItem; state: DeckState; compact: boolean; rail: CassetteRail }) {
+  const playing = state === "playing";
   return (
-    <div className="rvm-deck relative w-full" data-state={state}>
+    <div className={cn("rvm-deck relative w-full", compact && "p-3")} data-state={state}>
       {compact ? (
-        <div className="relative overflow-hidden rounded-[22px] p-3 shadow-[0_18px_40px_rgb(6_63_59/0.28)]"
-          style={{ background: `linear-gradient(160deg, ${DECK.body[0]}, ${DECK.body[1]} 55%, ${DECK.body[2]})` }}>
-          <span aria-hidden className="pointer-events-none absolute inset-x-6 top-1.5 h-1 rounded-full bg-white/25" />
-          <div className="relative overflow-hidden rounded-2xl p-2.5" style={{ background: `linear-gradient(180deg, ${DECK.glass[0]}, ${DECK.glass[1]})` }}>
-            <Cassette item={shown} phase={phase} />
-            <span aria-hidden className="rvm-deck-glass pointer-events-none absolute inset-0 rounded-2xl" />
+        <>
+          <span aria-hidden data-rvm-decor className="absolute inset-0 rounded-[22px] shadow-[0_18px_40px_rgb(6_63_59/0.28)]"
+            style={{ background: `linear-gradient(160deg, ${DECK.body[0]}, ${DECK.body[1]} 55%, ${DECK.body[2]})` }}>
+            <span className="absolute inset-x-6 top-1.5 h-1 rounded-full bg-white/25" />
+            <span className="absolute inset-3 rounded-2xl" style={{ background: `linear-gradient(180deg, ${DECK.glass[0]}, ${DECK.glass[1]})` }} />
+          </span>
+          <div data-rvm-slot className="relative overflow-hidden rounded-2xl p-2.5">
+            <div data-rvm-flight className="relative">
+              <RailView rail={rail} look={besideLook}>
+                {(shown, live) => <Cassette item={shown} live={live} turning={live && playing} />}
+              </RailView>
+            </div>
           </div>
-          <WaitDot className="absolute right-4 top-4" />
-        </div>
+          <span aria-hidden data-rvm-decor className="rvm-deck-glass pointer-events-none absolute inset-3 rounded-2xl">
+            <WaitDot className="absolute right-1 top-1" />
+          </span>
+        </>
       ) : (
-        <Boombox item={shown} phase={phase} />
+        <Boombox cassette={<SwappedCassette item={item} playing={playing} />} />
       )}
     </div>
   );
+}
+
+function SwappedCassette({ item, playing }: { item: QueueItem; playing: boolean }) {
+  const reduce = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const { shown, phase } = useCassetteSwap(item, reduce);
+  const live = shown.track.id === item.track.id;
+  return <Cassette item={shown} phase={phase} live={live} turning={live && playing} />;
 }
 
 /** Chargement : un point citron qui clignote, discret (visible seulement pendant l'attente). */
@@ -150,14 +174,14 @@ function WaitDot({ className }: { className?: string }) {
   return <span aria-hidden className={cn("rvm-wait block h-2 w-2 rounded-full", className)} style={{ background: DECK.accent }} />;
 }
 
-function Boombox({ item, phase }: { item: QueueItem; phase: Phase }) {
+function Boombox({ cassette }: { cassette: ReactNode }) {
   // Identifiants SVG propres à cette platine (sans « : », refusés dans url(#…)).
   const uid = useId().replace(/:/g, "");
   const ref = (n: string) => `url(#${uid}-${n})`;
   const id = (n: string) => `${uid}-${n}`;
   return (
     <div className="@container relative aspect-[1000/480] w-full select-none">
-      <svg viewBox="0 0 1000 480" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden focusable="false">
+      <svg data-rvm-decor viewBox="0 0 1000 480" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden focusable="false">
         <defs>
           <linearGradient id={id("body")} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor={DECK.body[0]} /><stop offset="0.5" stopColor={DECK.body[1]} /><stop offset="1" stopColor={DECK.body[2]} />
@@ -260,10 +284,10 @@ function Boombox({ item, phase }: { item: QueueItem; phase: Phase }) {
       </svg>
 
       {/* La cassette, dans le compartiment : pochette et bobines vivantes. */}
-      <div className="absolute overflow-hidden rounded-[0.8cqw]" style={{ left: "34.4%", top: "35.4%", width: "31.2%", height: "43.3%" }}>
-        <Cassette item={item} phase={phase} />
+      <div data-rvm-slot className="absolute overflow-hidden rounded-[0.8cqw]" style={{ left: "34.4%", top: "35.4%", width: "31.2%", height: "43.3%" }}>
+        <div data-rvm-flight>{cassette}</div>
       </div>
-      <span aria-hidden className="rvm-deck-glass pointer-events-none absolute rounded-[1.6cqw]"
+      <span aria-hidden data-rvm-decor className="rvm-deck-glass pointer-events-none absolute rounded-[1.6cqw]"
         style={{ left: "31.8%", top: "32.9%", width: "36.4%", height: "48.3%" }} />
     </div>
   );
@@ -274,12 +298,13 @@ function Boombox({ item, phase }: { item: QueueItem; phase: Phase }) {
  * déformée ni rognée ; sans pochette, une vignette Rivendy), le titre de
  * l'album et l'artiste, et la fenêtre des deux bobines.
  */
-function Cassette({ item, phase }: { item: QueueItem; phase: Phase }) {
+function Cassette({ item, phase = "idle", live, turning }: { item: QueueItem; phase?: Phase; live: boolean; turning: boolean }) {
   const { release: r } = item;
   const uid = useId().replace(/:/g, "");
   return (
     <div data-phase={phase} className="rvm-cassette @container relative aspect-[3/2] w-full">
-      <svg viewBox="0 0 300 200" className="absolute inset-0 h-full w-full" aria-hidden focusable="false">
+      <span aria-hidden data-rvm-lift className="rvm-cassette-lift" />
+      <svg viewBox="0 0 300 200" data-rvm-drawn className="absolute inset-0 h-full w-full" aria-hidden focusable="false">
         <defs>
           <linearGradient id={`${uid}-shell`} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor={DECK.shell[0]} stopOpacity="0.55" />
@@ -302,20 +327,23 @@ function Cassette({ item, phase }: { item: QueueItem; phase: Phase }) {
       </svg>
 
       {/* Étiquette : îlot vert lagon, pour une vignette de remplacement aux couleurs Rivendy. */}
-      <div className="rvm-deep absolute left-[6%] right-[6%] top-[7%] flex h-[46%] items-center gap-[3cqw] overflow-hidden rounded-[2.4cqw] border border-white/15 p-[2cqw] pr-[9cqw]"
-        style={{ background: `linear-gradient(135deg, ${DECK.label[0]}, ${DECK.label[1]})` }}>
-        <Cover url={r.cover_url} size={320} alt="" rounded="rounded-[1.4cqw]" className="h-full w-auto shrink-0 shadow-lg shadow-black/40" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-rvm-display text-[6.6cqw] font-black uppercase leading-none tracking-[0.03em] text-white">{r.title}</span>
-          <span className="mt-[1.6cqw] block truncate text-[3.3cqw] font-bold uppercase tracking-[0.22em] text-white/80">{artistName(r)}</span>
-        </span>
-        <span aria-hidden className="absolute bottom-[1.4cqw] right-[3cqw] font-rvm-display text-[6.4cqw] font-black text-white">A</span>
+      <div className="rvm-deep absolute left-[6%] right-[6%] top-[7%] h-[46%] bg-transparent">
+        <span aria-hidden data-rvm-drawn className="absolute inset-0 rounded-[2.4cqw] border border-white/15"
+          style={{ background: `linear-gradient(135deg, ${DECK.label[0]}, ${DECK.label[1]})` }} />
+        <div className="relative flex h-full items-center gap-[3cqw] overflow-hidden rounded-[2.4cqw] border border-transparent p-[2cqw] pr-[9cqw]">
+          <Cover url={r.cover_url} size={320} alt="" rounded="rounded-[1.4cqw]" className="rvm-face h-full w-auto shrink-0 shadow-lg shadow-black/40" />
+          <span data-rvm-drawn className="min-w-0 flex-1">
+            <span className="block truncate font-rvm-display text-[6.6cqw] font-black uppercase leading-none tracking-[0.03em] text-white">{r.title}</span>
+            <span className="mt-[1.6cqw] block truncate text-[3.3cqw] font-bold uppercase tracking-[0.22em] text-white/80">{artistName(r)}</span>
+          </span>
+          <span aria-hidden data-rvm-drawn className="absolute bottom-[1.4cqw] right-[3cqw] font-rvm-display text-[6.4cqw] font-black text-white">A</span>
+        </div>
       </div>
 
       {/* Fenêtre des bobines */}
-      <div className="absolute left-[22%] right-[22%] top-[56%] h-[27%] overflow-hidden rounded-[2.4cqw] border-[0.6cqw] border-white/25"
+      <div data-rvm-drawn className="absolute left-[22%] right-[22%] top-[56%] h-[27%] overflow-hidden rounded-[2.4cqw] border-[0.6cqw] border-white/25"
         style={{ background: DECK.window }}>
-        <Reels />
+        <Reels key={item.track.id} live={live} turning={turning} />
       </div>
     </div>
   );
@@ -325,18 +353,20 @@ function Cassette({ item, phase }: { item: QueueItem; phase: Phase }) {
  * Les deux bobines : elles tournent en lecture (site.css, `.rvm-reel`) et
  * la bande passe de gauche à droite avec la progression du titre. Seul ce
  * petit composant suit la position : le reste de la platine ne se redessine
- * pas à chaque instant, et l'entrée de la cassette ne repart jamais.
+ * pas à chaque instant, et l'entrée de la cassette ne repart jamais. Une fois
+ * affichées, leur élan et leur épaisseur vivent dans motion/tape.
  */
-function Reels() {
+function Reels({ live, turning }: { live: boolean; turning: boolean }) {
   const { position, duration } = useMusicProgress();
-  const pct = duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0;
-  const left = 13 + 12 * (1 - pct);
-  const right = 13 + 12 * pct;
+  const part = duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0;
+  const [first] = useState(() => tapeRadii(live ? part : 0));
+  const svg = useRef<SVGSVGElement>(null);
+  useTape(svg, turning, live ? part : null);
   return (
-    <svg viewBox="0 0 168 54" className="h-full w-full" aria-hidden focusable="false">
+    <svg ref={svg} viewBox="0 0 168 54" className="rvm-reels h-full w-full" aria-hidden focusable="false">
       <path d="M42 51 H126" stroke={DECK.tape} strokeWidth="2.4" />
-      <circle cx="42" cy="27" r={left} fill={DECK.tape} />
-      <circle cx="126" cy="27" r={right} fill={DECK.tape} />
+      <circle data-tape cx="42" cy="27" r={first.left} fill={DECK.tape} />
+      <circle data-tape cx="126" cy="27" r={first.right} fill={DECK.tape} />
       <Hub cx={42} />
       <Hub cx={126} />
     </svg>

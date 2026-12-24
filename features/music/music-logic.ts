@@ -320,6 +320,11 @@ export function nextIndex(index: number, length: number, repeat: RepeatMode): nu
   return repeat === "all" ? 0 : null;
 }
 
+/** « Suivant », demandé par l'auditeur : même quand un titre se répète, il passe au suivant. */
+export function skipNextIndex(index: number, length: number, repeat: RepeatMode): number | null {
+  return nextIndex(index, length, repeat === "one" ? "all" : repeat);
+}
+
 /** « Précédent » : après 3 s de lecture, on reprend le titre au début. */
 export function previousAction(index: number, position: number): { restart: boolean; index: number } {
   if (position > 3 || index === 0) return { restart: true, index };
