@@ -6,6 +6,7 @@ import { Providers } from "@/app/providers";
 import { AppHeader } from "@/components/layout/app-header";
 import { HideInPlay } from "@/components/layout/hide-in-play";
 import { HideInMusic } from "@/components/layout/hide-in-music";
+import { HideInJeux } from "@/components/layout/hide-in-jeux";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { AppDownloadBanner } from "@/features/app-banner/app-download-banner";
 import { PLAY_LISTING_URL, safeJsonLd, SITE_URL } from "@/lib/seo";
@@ -86,18 +87,23 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
         />
         <Providers>
           {/* Rivendy Play a son en-tête et son pied de page sombres (refonte du 2026-10-22) ;
-              la Musique est une application plein écran avec sa propre barre (même jour). */}
+              la Musique est une application plein écran avec sa propre barre (même jour) ;
+              Rivendy Jeux a sa nuit bleue (2026-12-31). */}
           <Suspense fallback={null}>
             <HideInPlay>
               <HideInMusic>
-                <AppHeader />
+                <HideInJeux>
+                  <AppHeader />
+                </HideInJeux>
               </HideInMusic>
             </HideInPlay>
           </Suspense>
           <main className="min-h-screen">{children}</main>
           <HideInPlay>
             <HideInMusic>
-              <SiteFooter />
+              <HideInJeux>
+                <SiteFooter />
+              </HideInJeux>
             </HideInMusic>
           </HideInPlay>
           <HideInMusic>

@@ -25,6 +25,8 @@ export function AppDownloadBanner() {
   const playPage = isPlayPath(pathname);
   // La page /app (2026-11-14) est déjà le bouton « Télécharger » : pas de bandeau par-dessus.
   const appPage = pathname === "/app";
+  // En pleine partie, rien ne se pose sur le jeu (2026-12-31).
+  const gamePage = !!pathname?.startsWith("/jeux/");
   const [platform, setPlatform] = useState<"mobile" | "desktop" | null>(null);
   const [storeUrl, setStoreUrl] = useState("/");
 
@@ -53,7 +55,7 @@ export function AppDownloadBanner() {
     setPlatform(null);
   }
 
-  if (!platform || musicPlaying || appPage) return null;
+  if (!platform || musicPlaying || appPage || gamePage) return null;
 
   const AppIcon = (
     <span className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#009688]">

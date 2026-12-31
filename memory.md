@@ -975,3 +975,18 @@ aucun écran validé ne change. Aucune dépendance, aucun SQL. Code dans `featur
   faux serveur et les règles de sécurité du site actives : Chrome (téléphone 390, ordinateur 1280, animations réduites)
   et Firefox 156 (ordinateur seulement) ; essais dans `rivendy_video/reactions_musique/essais/site/`, hors dépôt. Reste
   à essayer sur un vrai téléphone et sur un iPhone (Safari).
+
+## Rivendy Jeux sur le site (2026-12-31)
+
+`/jeux` (accueil), `/jeux/fiche/[id]`, `/jeux/jouer/[id]` : les adresses de l'application. Miroir de `lib/features/jeux/` (vitrine validée
+le 26/12) ; code dans `features/jeux/`. Aucune dépendance, aucun SQL.
+
+- **Catalogue** `jeux-catalog.ts` = `game_registry.dart` : changer les deux. **Règles** pures `jeux-logic.ts` (`npm run check:jeux`).
+- **Le jeu** tourne dans un cadre servi par `jeux.rivendy.com` (seule origine ajoutée à `frame-src`) et parle par messages
+  (`jeux-player.tsx` ; contrat en tête de `rivendy_jeux_production/phare/ecran/hote.js`). Il ne répond qu'à rivendy.com et à
+  localhost : dans un aperçu Vercel, il s'ouvre seul, sans la partie du site.
+- **La partie** est dans le navigateur, une par compte et par jeu (`jeux_partie_v1:…`). Elle suivra le compte avec la table
+  `game_saves` (autorisation attendue). Commencée sans compte, elle est proposée à la connexion, jamais prise d'office.
+- **Retour du navigateur** : une entrée d'historique de plus pendant la partie ; le premier retour va au jeu (pause), le suivant sort.
+- **La lumière ambre n'est jamais un bouton**, l'or reste à Rivendy+.
+- **Menu du site** : sept rubriques serrées et l'espaceur retiré ; la recherche passe de 24 à 150 px sur un grand écran.

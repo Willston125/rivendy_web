@@ -865,3 +865,35 @@ html[data-world="music"] [data-toast-region] {
 .rvp-scope {
   --rvp-hero: clamp(400px, calc(100dvh - 290px), 560px);
 }
+
+/* ── Rivendy Jeux (2026-12-31) : « nuit bleue », charte validée le 26/12 ──
+   (jeux_theme.dart). Le fond couvre aussi le rebond du défilement. */
+html[data-world="jeux"],
+html[data-world="jeux"] body {
+  background: #0a1a2e;
+}
+.rvj-scope {
+  color: #f3f8fc;
+  background: #0a1a2e;
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+.rvj-title { font-family: var(--font-urbanist), system-ui, sans-serif; }
+.rvj-sky { background: radial-gradient(110% 100% at 78% 0, #15406a 0, rgba(21, 64, 106, 0) 86%); }
+.rvj-sheet { max-height: calc(100dvh - 2rem); overflow-y: auto; }
+@keyframes rvj-breathe { 50% { transform: scale(1.03); filter: brightness(1.12); } }
+.rvj-breathe { animation: rvj-breathe 2.6s ease-in-out infinite; }
+
+/* La fenêtre de jeu. Téléphone (debout ou couché) : le jeu prend tout. Plus
+   grand : il garde sa forme de téléphone, sous notre barre, et jamais 480 px de
+   large, où il dessinerait lui-même un second téléphone. */
+.rvj-bar, .rvj-behind { display: none; }
+.rvj-frame { width: 100%; height: 100%; }
+@media (min-width: 640px) and (min-height: 501px) {
+  .rvj-bar { display: flex; }
+  .rvj-behind { display: block; }
+  .rvj-stage { display: grid; place-items: center; padding: 0 1rem 1rem; }
+  .rvj-frame { width: auto; height: min(100%, 1000px); aspect-ratio: 390 / 844; border-radius: 28px; box-shadow: 0 24px 70px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rvj-breathe { animation: none; }
+}

@@ -38,6 +38,8 @@ const navItems = [
   { href: "/music", label: "Musique" },
   // Rivendy Play complet sur le site (Omnicanal lot C, 2026-10-22)
   { href: "/play", label: "Play" },
+  // Rivendy Jeux : choisir un jeu et y jouer sur le site (2026-12-31)
+  { href: "/jeux", label: "Jeux" },
   { href: "/seller", label: "Ma boutique" },
 ];
 
@@ -106,7 +108,7 @@ export function AppHeader() {
         </Suspense>
 
         {/* Nav desktop — liens texte */}
-        <nav className="hidden items-center gap-1 xl:flex">
+        <nav className="hidden items-center xl:flex">
           {navItems.map((item) => {
             const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
             return (
@@ -114,7 +116,9 @@ export function AppHeader() {
                 key={item.href}
                 href={hrefOf(item.href)}
                 className={cn(
-                  "whitespace-nowrap rounded-lg px-2 py-2 text-[13.5px] font-semibold transition-colors 2xl:px-3.5",
+                  // Sept rubriques depuis « Jeux » (2026-12-31) : serrées, car la barre fait 1440 px au plus :
+                  // la recherche n'avait plus que 24 px de large sur un grand écran.
+                  "whitespace-nowrap rounded-lg px-1.5 py-2 text-[13px] font-semibold transition-colors",
                   active
                     ? "bg-[#E0F2F1] text-[#009688]"
                     : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
@@ -125,11 +129,6 @@ export function AppHeader() {
             );
           })}
         </nav>
-
-        {/* Spacer */}
-        {/* Espaceur : seulement très grand écran — plus bas il se partageait le reste
-            de la place avec la recherche et la réduisait de moitié. */}
-        <div className="hidden flex-1 2xl:block" />
 
         {/* ── Icônes d'action ─────────────────────────────────────── */}
         <div className="ml-auto flex items-center gap-1">

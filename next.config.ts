@@ -37,7 +37,9 @@ const csp = [
   // média n'exécute aucun code) ; scripts, cadres et appels restent fermés.
   // Jamais `http:` : une page https ne joue pas de son non chiffré.
   `media-src 'self' blob: ${SUPABASE_HOST} https://*.r2.cloudflarestorage.com ${STREAM_HOST} https:`,
-  `frame-src ${STREAM_HOST}`,
+  // Rivendy Jeux (2026-12-31) : les jeux joués ici sont servis par NOTRE adresse
+  // jeux.rivendy.com, jamais par le site de leur créateur.
+  `frame-src ${STREAM_HOST} https://jeux.rivendy.com`,
   "style-src 'self' 'unsafe-inline'",
   scriptSources,
   "font-src 'self' data:",

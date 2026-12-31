@@ -56,7 +56,7 @@ function CountryRow({
  * Parity Flutter : _CountryPickerSheet (bottom-sheet draggable).
  */
 // « /app » (2026-11-14) : la page du QR code « Télécharger Rivendy », vue surtout par des iPhone et des ordinateurs.
-const MARKET_FREE_PATHS = ["/play", "/musique", "/music", "/artist", "/legal", "/delete-account", "/auth/reset-password", "/app"];
+const MARKET_FREE_PATHS = ["/play", "/musique", "/music", "/jeux", "/artist", "/legal", "/delete-account", "/auth/reset-password", "/app"];
 
 export function MarketSelectorModal() {
   const { needsMarketSelection: marketMissing, countries, setCountryId, reloadCountries } = useCountry();

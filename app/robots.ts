@@ -38,6 +38,8 @@ export default function robots(): MetadataRoute.Robots {
           "/play/shorts",
           "/play/mes-shorts",
           "/play/clips/artiste/",
+          // Rivendy Jeux : la partie elle-même (sa fiche est indexée).
+          "/jeux/jouer",
         ],
       },
     ],

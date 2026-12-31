@@ -17,6 +17,7 @@ const ACHETER = [
   { href: "/preorders", label: "Sur commande" },
   { href: "/music", label: "Rivendy Musique" },
   { href: "/play", label: "Rivendy Play" },
+  { href: "/jeux", label: "Rivendy Jeux" },
   { href: "/favorites", label: "Mes favoris" },
   { href: "/cart", label: "Mon panier" },
 ];

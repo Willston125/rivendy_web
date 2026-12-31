@@ -1,3 +1,5 @@
+import { JEUX_CATALOG } from "@/features/jeux/jeux-catalog";
+import { publicGames } from "@/features/jeux/jeux-logic";
 import type { MetadataRoute } from "next";
 import { CATEGORIES } from "@/types/rivendy";
 import { createAnonServerClient } from "@/lib/supabase/server";
@@ -48,6 +50,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: absoluteUrl("/play/movies"), lastModified: now, changeFrequency: "daily", priority: 0.5 },
     { url: absoluteUrl("/play/series"), lastModified: now, changeFrequency: "daily", priority: 0.5 },
     { url: absoluteUrl("/play/clips"), lastModified: now, changeFrequency: "daily", priority: 0.5 },
+    // Rivendy Jeux (2026-12-31).
+    { url: absoluteUrl("/jeux"), lastModified: now, changeFrequency: "weekly", priority: 0.7 },
+    ...publicGames(JEUX_CATALOG).map((e) => ({ url: absoluteUrl(`/jeux/fiche/${e.id}`), lastModified: now, changeFrequency: "monthly" as const, priority: 0.5 })),
   ];
 
   let dynamic: MetadataRoute.Sitemap = [];
