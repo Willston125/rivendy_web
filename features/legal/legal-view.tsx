@@ -71,9 +71,10 @@ Les jeux se jouent avec ou sans compte. Voici ce qu'ils gardent, et où.
 • À deux sur deux appareils, le nom de votre gardien et vos réponses passent par nos serveurs pendant la partie, et l'autre joueur voit ce nom. Nous n'enregistrons rien de ces échanges.
 • Une carte, un défi ou une invitation ne part que si vous l'envoyez vous-même.
 • Si vous nous proposez un jeu, nous gardons votre demande pour vous répondre.
+• Si vous êtes connecté et que vous signalez une erreur dans une question, nous recevons la question, votre réponse et votre remarque.
 • Les jeux n'ont ni publicité, ni achat, ni localisation, ni mesure d'audience.
 
-Les jeux sont hébergés par Cloudflare, et leurs polices d'écriture viennent de Google Fonts. Ces deux services reçoivent l'adresse IP de votre appareil, nécessaire pour lui envoyer les fichiers.
+Les jeux et leurs polices d'écriture sont hébergés par Cloudflare, qui reçoit l'adresse IP de votre appareil, nécessaire pour lui envoyer les fichiers.
 
 Pour effacer une partie : dans l'application, effacez les données de Rivendy dans les réglages du téléphone ; sur le site, effacez les données de rivendy.com dans votre navigateur. Supprimer votre compte l'efface aussi, sur l'appareil que vous utilisez.
 

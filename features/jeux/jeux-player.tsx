@@ -6,7 +6,8 @@ import { ChevronLeft, Copy, Download, Expand, RefreshCw, Shrink, WifiOff, X } fr
 import { MEDIA_PLAY_EVENT } from "@/features/media/device-id";
 import { cn } from "@/lib/utils/cn";
 import { GAME_HOSTS, type GameEntry, type GameHost } from "./jeux-catalog";
-import { hasGame, isObject, playIdOf, readGameMessage, readResume, roomTopic, stepLabel, type Json } from "./jeux-logic";
+import { hasGame, isObject, playIdOf, readGameMessage, readResume, reportMessage, roomTopic, stepLabel, type Json } from "./jeux-logic";
+import { sendReport } from "./jeux-report";
 import { openRoom, type GameRoom } from "./jeux-rooms";
 import { readSave, removeSave, usePlayer, writeSave } from "./jeux-saves";
 import { arrivedFromInside } from "./jeux-shell";
@@ -74,6 +75,7 @@ function GameWindow({ game, host, gameId, scope, firstName, adopt }: { game: Gam
   const frame = useRef<HTMLIFrameElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const leaving = useRef(false);
+  const reported = useRef(false);
   const backTimer = useRef<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
@@ -114,8 +116,21 @@ function GameWindow({ game, host, gameId, scope, firstName, adopt }: { game: Gam
         t: "hote", v: 1, prenom: firstName, sauvegarde: readSave(scope, gameId)?.data ?? null, sons: true, salon: true,
         calme: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
         ouvrir: game.within?.door ?? "jouer",
+        signale: scope !== "invite", // une question signalée part au nom d'un compte
         ...(guest ? { copies: [{ id: "invite", sauvegarde: guest.data }] } : {}),
       });
+    };
+
+    /** Une fois par fenêtre : le jeu groupe, et garde ce qui n'est pas parti. */
+    const onReport = async (m: Json) => {
+      const message = reportMessage(game.title, m);
+      if (!message) return;
+      let ok = false;
+      if (scope !== "invite" && !reported.current) {
+        reported.current = true;
+        ok = await sendReport(message).catch(() => false);
+      }
+      say({ t: "signale", ok });
     };
 
     const onRoom = (m: Json) => {
@@ -171,6 +186,9 @@ function GameWindow({ game, host, gameId, scope, firstName, adopt }: { game: Gam
           break;
         case "partager":
           void onShare(m);
+          break;
+        case "signaler":
+          void onReport(m);
           break;
         case "salon":
           onRoom(m);

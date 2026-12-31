@@ -284,6 +284,22 @@ export function readGameMessage(data: unknown, key: string): Json | null {
   }
 }
 
+/** Ce qu'une demande d'aide accepte (create_support_request) : 2 000 signes, titre compris. */
+const MAX_REPORT = 1850;
+
+/**
+ * Les questions que le joueur croit fausses (« Une erreur ? », message
+ * « signaler » du jeu), telles que l'équipe les lira dans « Demandes d'aide ».
+ * Le jeu les garde et les envoie groupées ; un texte vide ou trop long est refusé.
+ */
+export function reportMessage(title: string, m: Json): string | null {
+  // Les retours à la ligne restent ; tout autre signe de commande devient une espace.
+  const text = typeof m.texte === "string" ? m.texte.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ").trim() : "";
+  if (text.length < 10 || text.length > MAX_REPORT) return null;
+  const n = Math.min(99, Math.max(1, Math.trunc(Number(m.nombre)) || 1));
+  return `[Rivendy Jeux] ${title} : ${n > 1 ? `${n} questions signalées` : "une question signalée"}\n\n${text}`;
+}
+
 /** Le canal d'un salon à deux : `jeu:<jeu>:<code>` ; null si l'un des deux est douteux. */
 export function roomTopic(game: string, code: unknown): string | null {
   const c = String(code ?? "").trim().toUpperCase();

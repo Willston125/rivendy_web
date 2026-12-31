@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { DUEL_DOOR, GAME_HOSTS, JEUX_CATALOG, PHARE_ID } from "./jeux-catalog.ts";
 import {
   choicesOf, decodeSave, eveningKey, findGames, fits, hasGame, isLocked, lockedLine, playIdOf, publicGames, publishMessage, publishProblem,
-  readGameMessage, readResume, recordOf, roomTopic, saveKey, savesOf, scopeFor, stepLabel, streakOf,
+  readGameMessage, readResume, recordOf, reportMessage, roomTopic, saveKey, savesOf, scopeFor, stepLabel, streakOf,
 } from "./jeux-logic.ts";
 
 const games = publicGames(JEUX_CATALOG);
@@ -95,6 +95,15 @@ test("seuls les messages du jeu passent", () => {
   for (const m of [{ jeu: "phare", t: "x" }, '{"jeu":"autre","t":"x"}', "[]", "{", '{"jeu":"phare"}', null]) assert.equal(readGameMessage(m, "phare"), null);
   assert.equal(roomTopic("phare", "kusi7"), "jeu:phare:KUSI7");
   for (const c of ["", "a:b", "X".repeat(20), null]) assert.equal(roomTopic("phare", c), null);
+});
+
+test("une question signalée : lisible par l'équipe, et jamais trop longue pour une demande", () => {
+  const texte = "1. « Quelle île ? »\nRéponse du jeu : Mwali.";
+  assert.equal(reportMessage("La Voix du phare", { texte, nombre: 1 }), `[Rivendy Jeux] La Voix du phare : une question signalée\n\n${texte}`);
+  assert.match(reportMessage("La Voix du phare", { texte, nombre: 3 }), /^\[Rivendy Jeux\] La Voix du phare : 3 questions signalées\n/);
+  assert.match(reportMessage("X", { texte: "a\u0000b\tcdefghijkl", nombre: -4 }), /une question signalée\n\na b cdefghijkl$/);
+  assert.ok(reportMessage("La Voix du phare", { texte: "x".repeat(1850), nombre: 99 }).length <= 2000);
+  for (const m of [{}, { texte: "court" }, { texte: 12345678901 }, { texte: "x".repeat(1851) }]) assert.equal(reportMessage("X", m), null);
 });
 
 test("publier un jeu : jamais un fichier APK par un lien", () => {
