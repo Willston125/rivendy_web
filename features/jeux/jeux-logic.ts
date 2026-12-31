@@ -254,6 +254,9 @@ export function scopeFor(userId: string | null | undefined): string {
 }
 export const saveKey = (scope: string, gameId: string): string => `jeux_partie_v1:${scope}:${gameId}`;
 
+/** Les parties d'une personne, parmi tout ce que garde le navigateur. */
+export const savesOf = (scope: string, keys: string[]): string[] => keys.filter((k) => k.startsWith(saveKey(scope, "")));
+
 export type GameSave = { data: Json; resume: Json; at: number };
 /** Une partie finie et un an de soirs pèsent 19 Ko ; au-delà de 128 Ko, ce n'est pas une partie. */
 export const MAX_SAVE = 131072;

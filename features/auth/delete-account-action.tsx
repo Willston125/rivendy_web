@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/features/auth/auth-provider";
+import { forgetPlayer } from "@/features/jeux/jeux-saves";
 
 const CONFIRM_WORD = "SUPPRIMER";
 
@@ -85,6 +86,7 @@ export function DeleteAccountAction() {
         setBusy(false);
         return;
       }
+      if (user) forgetPlayer(user.id); // ses parties de jeu, gardées sur cet appareil
       await signOut();
       setDeleted(true);
     } catch {

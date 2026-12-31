@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { DUEL_DOOR, GAME_HOSTS, JEUX_CATALOG, PHARE_ID } from "./jeux-catalog.ts";
 import {
   choicesOf, decodeSave, eveningKey, findGames, fits, hasGame, isLocked, lockedLine, playIdOf, publicGames, publishMessage, publishProblem,
-  readGameMessage, readResume, recordOf, roomTopic, saveKey, scopeFor, stepLabel, streakOf,
+  readGameMessage, readResume, recordOf, roomTopic, saveKey, savesOf, scopeFor, stepLabel, streakOf,
 } from "./jeux-logic.ts";
 
 const games = publicGames(JEUX_CATALOG);
@@ -83,6 +83,11 @@ test("chacun sa partie, rangée comme dans l'application", () => {
   assert.equal(decodeSave("pas du json"), null);
   assert.equal(decodeSave('{"resume":{}}'), null);
   assert.deepEqual(decodeSave('{"data":{"n":1},"at":5}'), { data: { n: 1 }, resume: {}, at: 5 });
+});
+
+test("un compte supprimé n'emporte que ses parties à lui", () => {
+  const keys = [saveKey("u_a", PHARE_ID), saveKey("u_a", "autre-jeu"), saveKey("u_ab", PHARE_ID), saveKey("invite", PHARE_ID), "rivendy_country_id"];
+  assert.deepEqual(savesOf("u_a", keys), keys.slice(0, 2));
 });
 
 test("seuls les messages du jeu passent", () => {

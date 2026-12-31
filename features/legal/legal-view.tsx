@@ -34,6 +34,7 @@ Rivendy se réserve le droit de modifier les présentes CGU à tout moment. Les 
 Mise à jour : Octobre 2026`;
 
 const PRIVACY = `Politique de Confidentialité de Rivendy
+Rivendy est édité par Fortixa.
 
 1. Collecte des Données
 Nous collectons uniquement les données nécessaires au bon fonctionnement de la plateforme :
@@ -43,7 +44,8 @@ Nous collectons uniquement les données nécessaires au bon fonctionnement de la
 • Contenus publiés par les vendeurs (photos, vidéos, présentation vocale)
 • Ordonnances jointes à une commande de pharmacie : stockées dans un espace privé, consultées uniquement par l'équipe Rivendy via un lien valable 7 jours
 • Préférences, favoris et préférences de notifications
-• Données d'utilisation (analytics anonymisés)
+• Ce que vous regardez et écoutez sur Rivendy Play et Rivendy Musique, pour reprendre où vous en étiez et compter les vues et les écoutes
+• Un identifiant d'appareil et les rapports de panne de l'application, pour les notifications, la sécurité et les corrections
 
 2. Utilisation de vos Données
 Vos données sont strictement utilisées pour :
@@ -53,9 +55,7 @@ Vos données sont strictement utilisées pour :
 • Lutter contre la fraude et les abus
 
 3. Partage et Sécurité
-Rivendy s'engage à ne jamais revendre vos informations personnelles à des tiers. Les données transitent de façon chiffrée (HTTPS). Elles sont traitées par nos sous-traitants techniques, uniquement pour faire fonctionner le service : Supabase (base de données et fichiers), Cloudflare (vidéos), Google Firebase (notifications de l'application), Resend (emails) et Vercel (hébergement du site).
-
-Nous pouvons partager des données anonymisées avec nos partenaires analytiques pour améliorer nos services.
+Rivendy s'engage à ne jamais revendre vos informations personnelles à des tiers. Les données transitent de façon chiffrée (HTTPS). Elles sont traitées par nos sous-traitants techniques, uniquement pour faire fonctionner le service : Supabase (base de données et fichiers), Cloudflare (vidéos, musique et jeux), Google Firebase (notifications et rapports de panne de l'application), Resend (emails) et Vercel (hébergement du site).
 
 4. Cookies et Traçage
 Le site utilise des cookies strictement nécessaires au fonctionnement. Aucun cookie publicitaire tiers n'est déposé sans votre consentement.
@@ -63,7 +63,23 @@ Le site utilise des cookies strictement nécessaires au fonctionnement. Aucun co
 5. Durée de Conservation
 Vos données sont conservées aussi longtemps que votre compte est actif. Vous pouvez supprimer votre compte à tout moment depuis l'application ou le site (Paramètres → Supprimer mon compte) : la suppression est immédiate — profil anonymisé, annonces retirées, fichiers effacés, connexion supprimée. L'historique des commandes déjà réalisées est conservé de manière anonymisée pour des raisons légales et comptables.
 
-6. Vos Droits (RGPD)
+6. Rivendy Jeux
+Les jeux se jouent avec ou sans compte. Voici ce qu'ils gardent, et où.
+• Votre partie (le nom de votre gardien, votre avancée, vos étoiles, vos réponses, votre temps de jeu et vos réglages) reste sur votre appareil. Rivendy ne la reçoit pas.
+• Sur un téléphone Android, elle peut aussi se trouver dans la sauvegarde Google de votre téléphone, si vous l'avez activée.
+• Si vous êtes connecté, le jeu reçoit seulement votre prénom. Il ne reçoit ni votre numéro, ni votre email, ni votre adresse.
+• À deux sur deux appareils, le nom de votre gardien et vos réponses passent par nos serveurs pendant la partie, et l'autre joueur voit ce nom. Nous n'enregistrons rien de ces échanges.
+• Une carte, un défi ou une invitation ne part que si vous l'envoyez vous-même.
+• Si vous nous proposez un jeu, nous gardons votre demande pour vous répondre.
+• Les jeux n'ont ni publicité, ni achat, ni localisation, ni mesure d'audience.
+
+Les jeux sont hébergés par Cloudflare, et leurs polices d'écriture viennent de Google Fonts. Ces deux services reçoivent l'adresse IP de votre appareil, nécessaire pour lui envoyer les fichiers.
+
+Pour effacer une partie : dans l'application, effacez les données de Rivendy dans les réglages du téléphone ; sur le site, effacez les données de rivendy.com dans votre navigateur. Supprimer votre compte l'efface aussi, sur l'appareil que vous utilisez.
+
+Rivendy s'adresse d'abord aux adultes. Un enfant de moins de 13 ans joue avec l'accord d'un parent, sans créer de compte.
+
+7. Vos Droits (RGPD)
 Vous disposez des droits suivants sur vos données :
 • Droit d'accès et de portabilité
 • Droit de rectification
@@ -72,7 +88,7 @@ Vous disposez des droits suivants sur vos données :
 
 Pour toute demande : support@rivendy.com
 
-Mise à jour : Octobre 2026`;
+Mise à jour : Janvier 2027`;
 
 export function LegalView({ defaultTab = "cgu" }: { defaultTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(defaultTab);

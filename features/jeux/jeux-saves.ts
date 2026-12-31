@@ -2,7 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { useAuth } from "@/features/auth/auth-provider";
-import { decodeSave, hasGame, MAX_SAVE, readResume, saveKey, scopeFor, type GameSave, type Json, type Resume } from "./jeux-logic";
+import { decodeSave, hasGame, MAX_SAVE, readResume, saveKey, savesOf, scopeFor, type GameSave, type Json, type Resume } from "./jeux-logic";
 
 /**
  * Les parties, sur cet appareil : une par personne et par jeu, comme dans
@@ -40,6 +40,16 @@ export function removeSave(scope: string, gameId: string) {
     localStorage.removeItem(saveKey(scope, gameId));
   } catch {
     // rien à effacer
+  }
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+/** Compte supprimé : ses parties s'effacent aussi de cet appareil (promis par la page de confidentialité). */
+export function forgetPlayer(userId: string) {
+  try {
+    savesOf(scopeFor(userId), Object.keys(localStorage)).forEach((k) => localStorage.removeItem(k));
+  } catch {
+    return; // rien à effacer
   }
   window.dispatchEvent(new Event(CHANGED));
 }
